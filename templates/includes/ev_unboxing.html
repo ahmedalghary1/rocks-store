@@ -7,26 +7,15 @@
       {% for film in product_videos %}
       <article class="ev-unboxing__card" id="product-video-{{ film.pk }}">
         <div class="ev-unboxing__copy"><span class="ev-unboxing__label">{% if video_language == 'ar' %}التفاصيل تبدأ من هنا{% else %}TAKE A CLOSER LOOK{% endif %}</span><h3>{{ film.display_title }}</h3><p>{{ film.product.display_name }}</p>{% if unboxing_home %}<a class="ev-unboxing__product" href="{{ film.product.get_absolute_url }}#product-video-{{ film.pk }}">{% if video_language == 'ar' %}تفاصيل المنتج ومواصفاته{% else %}Product details &amp; specifications{% endif %}</a>{% else %}<p class="ev-unboxing__description">{% if video_language == 'ar' %}تعرّف على المنتج ومحتويات العلبة قبل اختيارك.{% else %}Explore the product and what's in the box before you choose.{% endif %}</p>{% endif %}</div>
-        {% if unboxing_home %}
-        <a class="ev-unboxing__play" href="{{ film.video.url }}" data-unboxing-open data-video-title="{{ film.display_title }}" data-video-ratio="{{ film.video_ratio }}" aria-haspopup="dialog" aria-controls="unboxing-dialog" aria-label="{% if video_language == 'ar' %}شاهد الفيديو: {% else %}Watch video: {% endif %}{{ film.display_title }}">
-          <span class="ev-unboxing__play-content"><span class="ev-unboxing__play-icon" aria-hidden="true">{% include 'includes/video_play_icon.html' %}</span><span>{% if video_language == 'ar' %}شوف إيه جوّه العلبة{% else %}Watch the unboxing{% endif %}<small>{% if video_language == 'ar' %}شاهد المنتج قبل ما تطلبه{% else %}See it before you order{% endif %}</small></span></span>
-        </a>
-        {% else %}
-        <div class="ev-unboxing__frame" data-inline-video-shell data-video-ratio="{{ film.video_ratio }}" style="--video-ratio:{{ film.video_ratio }}">
-          <video controls playsinline preload="metadata" src="{{ film.video.url }}#t=0.1" aria-label="{{ film.display_title }}" data-inline-product-video></video>
-          <button type="button" class="ev-unboxing__start" data-inline-product-play aria-label="{% if video_language == 'ar' %}تشغيل الفيديو: {% else %}Play video: {% endif %}{{ film.display_title }}" hidden>
-            <span class="ev-unboxing__play-content"><span class="ev-unboxing__play-icon" aria-hidden="true">{% include 'includes/video_play_icon.html' %}</span><span>{% if video_language == 'ar' %}شاهد فتح العلبة{% else %}Play the unboxing{% endif %}</span></span>
-          </button>
-        </div>
-        {% endif %}
+        {% include "includes/product_video_button.html" %}
       </article>
       {% endfor %}
     </div>
   </div>
 </section>
-{% if unboxing_home %}<dialog class="ev-unboxing-dialog" id="unboxing-dialog" aria-labelledby="unboxing-dialog-title" dir="{% if video_language == 'ar' %}rtl{% else %}ltr{% endif %}">
+<dialog class="ev-unboxing-dialog" id="unboxing-dialog" aria-labelledby="unboxing-dialog-title" dir="{% if video_language == 'ar' %}rtl{% else %}ltr{% endif %}">
   <header><h2 id="unboxing-dialog-title">{% if video_language == 'ar' %}فيديو المنتج{% else %}Product video{% endif %}</h2><button type="button" data-unboxing-close aria-label="{% if video_language == 'ar' %}إغلاق الفيديو{% else %}Close video{% endif %}">×</button></header>
   <video controls playsinline preload="none" data-unboxing-video></video>
   <p data-unboxing-error role="status" hidden>{% if video_language == 'ar' %}تعذّر تشغيل الفيديو. جرّب فتحه مباشرةً.{% else %}Unable to play the video. Try opening it directly.{% endif %} <a data-unboxing-direct>{% if video_language == 'ar' %}افتح الفيديو{% else %}Open video{% endif %}</a></p>
-</dialog>{% endif %}
+</dialog>
 {% endif %}

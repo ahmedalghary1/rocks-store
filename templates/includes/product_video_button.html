@@ -1,0 +1,4 @@
+<a class="ev-button ev-button--solid ev-unboxing__cta" href="{{ film.video.url }}" data-unboxing-open data-video-title="{{ film.display_title }}" data-video-ratio="{{ film.video_ratio }}" aria-haspopup="dialog" aria-controls="unboxing-dialog" aria-label="{% if video_language == 'ar' %}شاهد المنتج عن قرب: {% else %}See the product in action: {% endif %}{{ film.display_title }}">
+  {% include 'includes/video_play_icon.html' %}
+  <span>{% if video_language == 'ar' %}شاهد المنتج عن قرب{% else %}See the product in action{% endif %}</span>
+</a>
