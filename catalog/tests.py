@@ -140,6 +140,20 @@ class CatalogTests(TestCase):
         response = self.client.get(reverse("catalog:suggestions"), {"q": "Lamp"})
         self.assertEqual(response.json()["results"][0]["name"], "Test Lamp")
 
+    def test_variant_only_price_and_product_navigation_are_accessible(self):
+        self.product.price = None
+        self.product.old_price = None
+        self.product.save()
+        ProductVariant.objects.create(product=self.product, sku="VARIANT-ONLY", label="2 meters", price=180, stock_quantity=3)
+        response = self.client.get(self.product.get_absolute_url())
+        self.assertContains(response, 'data-variant-price-prompt', count=2)
+        self.assertContains(response, 'data-variant-price-reveal hidden', count=2)
+        self.assertContains(response, 'data-product-price')
+        self.assertContains(response, 'data-mobile-price')
+        self.assertContains(response, 'href="#product-information"')
+        self.assertContains(response, '<summary>Specifications')
+        self.assertContains(response, '<h1>', count=1)
+
     def test_arabic_product_content_and_search(self):
         self.category.name_ar = "الإضاءة"
         self.category.save(update_fields=("name_ar",))

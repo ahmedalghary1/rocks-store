@@ -280,8 +280,14 @@ modal?.addEventListener('click', event => { if (event.target === modal) toggleQu
 
 $('.filter-toggle')?.addEventListener('click', () => $('.filters')?.classList.add('open'));
 $('.filter-close')?.addEventListener('click', () => $('.filters')?.classList.remove('open'));
-$$('[data-qty-minus]').forEach(button => button.addEventListener('click', () => { const input = button.nextElementSibling; input.value = Math.max(Number(input.min), Number(input.value) - 1); }));
-$$('[data-qty-plus]').forEach(button => button.addEventListener('click', () => { const input = button.previousElementSibling; input.value = Math.min(Number(input.max), Number(input.value) + 1); }));
+const stepQuantity = (input, step) => {
+  const minimum = Number(input.min) || 1;
+  const maximum = input.max === '' ? Infinity : Number(input.max);
+  const current = Number.parseInt(input.value, 10) || minimum;
+  input.value = Math.max(minimum, Math.min(maximum, current + step));
+};
+$$('[data-qty-minus]').forEach(button => button.addEventListener('click', () => stepQuantity(button.nextElementSibling, -1)));
+$$('[data-qty-plus]').forEach(button => button.addEventListener('click', () => stepQuantity(button.previousElementSibling, 1)));
 $$('[data-tab]').forEach(button => button.addEventListener('click', () => { $$('.tab-buttons button,.tab-panel').forEach(el => el.classList.remove('active')); button.classList.add('active'); $(`#${button.dataset.tab}`).classList.add('active'); }));
 const variantControls = $$('[data-variant-select], [data-variant-option]');
 variantControls.forEach(control => control.addEventListener('change', event => {
@@ -293,15 +299,48 @@ variantControls.forEach(control => control.addEventListener('change', event => {
   if ($('[data-product-price]') && selected) $('[data-product-price]').textContent = price.toLocaleString(isArabic ? 'ar-EG' : 'en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if ($('[data-product-sku]') && selected) $('[data-product-sku]').textContent = option.dataset.sku;
   if ($('[data-mobile-price]') && selected) $('[data-mobile-price]').textContent = price.toLocaleString(isArabic ? 'ar-EG' : 'en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (selected) {
+    $$('[data-variant-price-reveal]').forEach(element => { element.hidden = false; });
+    $$('[data-variant-price-prompt]').forEach(element => { element.hidden = true; });
+  }
   if ($('[data-mobile-variant]')) $('[data-mobile-variant]').value = option?.value || '';
   if (submit) submit.disabled = !selected || stock < 1;
   const mobileSubmit = $('.mobile-add button[type=submit]'); if (mobileSubmit) mobileSubmit.disabled = !selected || stock < 1;
   $$('.price--hero del, .price--hero em').forEach(element => { element.hidden = selected; });
 }));
-$$('[data-gallery-image]').forEach(button => button.addEventListener('click', () => {
+const galleryButtons = $$('[data-gallery-image]');
+galleryButtons.forEach((button, index) => {
+  button.setAttribute('aria-pressed', String(index === 0));
+  button.addEventListener('click', () => {
   const image = $('[data-main-image] img'); if (!image) return;
   image.src = button.dataset.galleryImage; image.alt = button.dataset.galleryAlt || image.alt;
-}));
+  galleryButtons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  if ($('[data-gallery-index]')) $('[data-gallery-index]').textContent = String(index + 1);
+  $('[data-main-image]')?.classList.remove('zoomed');
+  $('.zoom-btn')?.setAttribute('aria-pressed', 'false');
+  });
+});
+const galleryExpand = $('[data-gallery-expand]');
+if (galleryExpand && galleryButtons.length > 4) {
+  const setExpanded = expanded => {
+    const selected = galleryButtons.findIndex(button => button.getAttribute('aria-pressed') === 'true');
+    const visible = new Set([0, 1, 2, selected >= 4 ? selected : 3]);
+    galleryButtons.forEach((button, index) => { button.hidden = !expanded && !visible.has(index); });
+    galleryExpand.setAttribute('aria-expanded', String(expanded));
+    galleryExpand.textContent = expanded ? galleryExpand.dataset.collapseLabel : `${galleryExpand.dataset.expandLabel} (${galleryButtons.length})`;
+  };
+  setExpanded(false);
+  galleryExpand.hidden = false;
+  galleryExpand.addEventListener('click', () => setExpanded(galleryExpand.getAttribute('aria-expanded') !== 'true'));
+}
+const purchaseForm = $('#detail-cart-form');
+const mobilePurchase = $('.mobile-add');
+if (purchaseForm && mobilePurchase && 'IntersectionObserver' in window) {
+  const purchaseObserver = new IntersectionObserver(entries => {
+    mobilePurchase.hidden = entries[0].isIntersecting;
+  }, {threshold: .25});
+  purchaseObserver.observe(purchaseForm);
+}
 $('.zoom-btn')?.addEventListener('click', event => {
   const target = $('[data-main-image]'); const zoomed = target?.classList.toggle('zoomed');
   event.currentTarget.setAttribute('aria-pressed', String(Boolean(zoomed)));

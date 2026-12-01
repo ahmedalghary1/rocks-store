@@ -1,0 +1,6 @@
+{% load i18n %}{% get_current_language as detail_language %}
+<div class="product-gallery-footer">
+  {% if gallery_count %}<span class="product-gallery-count" aria-live="polite"><span data-gallery-index>1</span> / {{ gallery_count }} <span>{% if detail_language == 'ar' %}صور المنتج{% else %}product photos{% endif %}</span></span>{% endif %}
+  {% if gallery_count > 4 %}<button type="button" class="product-gallery-expand" data-gallery-expand data-expand-label="{% if detail_language == 'ar' %}عرض كل الصور{% else %}View all photos{% endif %}" data-collapse-label="{% if detail_language == 'ar' %}صور أقل{% else %}Show fewer photos{% endif %}" aria-controls="product-thumbnails" aria-expanded="true" hidden>{% if detail_language == 'ar' %}عرض كل الصور{% else %}View all photos{% endif %}</button>{% endif %}
+</div>
+<p class="gallery-note">{% if detail_language == 'ar' %}اختَر صورة لعرضها، واضغط على علامة التكبير لرؤية التفاصيل.{% else %}Select a photo to explore it. Use zoom for a closer look.{% endif %}</p>

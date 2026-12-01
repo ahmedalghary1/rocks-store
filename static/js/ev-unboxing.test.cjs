@@ -22,7 +22,7 @@ test('video loads only on click, switches files, and releases media on close', a
     dataset: {videoTitle: `Video ${i}`, videoRatio: String(480 / 848)}, focus() { this.focused = true; }}));
   const document = {...events(), getElementById() { return dialog; },
     querySelectorAll(selector) { return selector === 'video' ? [background, video] : selector === '[data-unboxing-open]' ? links : []; }};
-  vm.runInNewContext(fs.readFileSync(`${__dirname}/ev-unboxing.js`, 'utf8'), {document});
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/ev-unboxing.js`, 'utf8'), {document, window: {}});
   assert.equal(video.loads, 0);
   assert.equal(video.src, '');
   let prevented = false;
@@ -62,7 +62,7 @@ test('product video plays inline on the first click without opening a dialog', a
     querySelector(selector) { return selector === '[data-inline-product-video]' ? player : play; }};
   const document = {...events(), getElementById() { return null; },
     querySelectorAll(selector) { return selector === '[data-inline-video-shell]' ? [shell] : selector === 'video' ? [player, other] : []; }};
-  vm.runInNewContext(fs.readFileSync(`${__dirname}/ev-unboxing.js`, 'utf8'), {document});
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/ev-unboxing.js`, 'utf8'), {document, window: {}});
   assert.equal(player.plays, 0);
   assert.equal(play.hidden, false);
   play.handlers.click();
