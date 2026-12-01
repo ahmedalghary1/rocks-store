@@ -1,10 +1,82 @@
 {% extends 'base.html' %}{% load static %}{% block title %}{{ product.display_meta_title }}{% endblock %}{% block meta_description %}{{ product.display_meta_description }}{% endblock %}{% block og_type %}product{% endblock %}{% block og_title %}{{ product.display_name }}{% endblock %}{% block og_description %}{{ product.display_short_description }}{% endblock %}{% block og_image %}{{ product_og_image|default:default_og_image }}{% endblock %}{% block twitter_title %}{{ product.display_name }}{% endblock %}{% block twitter_description %}{{ product.display_short_description }}{% endblock %}{% block twitter_image %}{{ product_og_image|default:default_og_image }}{% endblock %}{% block extra_head %}{% if product.price is not None %}<meta property="product:price:amount" content="{{ product.price }}"><meta property="product:price:currency" content="{{ site_settings.currency|default:'EGP' }}">{% endif %}<script type="application/ld+json" nonce="{{ csp_nonce }}">{{ product_json_ld }}</script><script type="application/ld+json" nonce="{{ csp_nonce }}">{{ breadcrumbs_json_ld }}</script>
 {% if product_videos %}<link rel="stylesheet" href="{% static 'css/ev-unboxing.css' %}">{% endif %}
 <style>
+  /* Keep gallery sizing in the page template so a stale static manifest cannot
+     restore the unbounded thumbnail strip on a partially updated deployment. */
+  .product-detail-page .product-detail-grid {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  }
+  .product-detail-page .product-detail-grid > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .product-detail-page .gallery {
+    width: 100%;
+    min-width: 0;
+  }
+  .product-detail-page .main-product-image {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 1 / 1;
+    padding: 0;
+    overflow: hidden;
+  }
+  .product-detail-page .main-product-image > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: clamp(12px, 2.2vw, 30px);
+    object-fit: contain;
+  }
+  .product-detail-page .main-product-image.zoomed {
+    overflow: auto;
+  }
+  .product-detail-page .main-product-image.zoomed > img {
+    padding: 0;
+  }
+  .product-detail-page .gallery-thumbs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: visible;
+  }
+  .product-detail-page .gallery-thumbs > button {
+    position: relative;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+  }
+  .product-detail-page .gallery-thumbs > button > img {
+    position: absolute;
+    inset: 4px;
+    width: calc(100% - 8px);
+    height: calc(100% - 8px);
+    object-fit: contain;
+  }
+  .product-detail-page .product-summary {
+    overflow-wrap: anywhere;
+  }
+  .product-detail-page .product-summary fieldset {
+    min-inline-size: 0;
+  }
   @media (max-width: 900px) {
+    .product-detail-page .product-detail-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
     .product-detail-page .whatsapp { display: none; }
   }
   @media (max-width: 600px) {
+    .product-detail-page .gallery-thumbs {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
     .mobile-add { bottom: 70px; }
   }
 </style>
