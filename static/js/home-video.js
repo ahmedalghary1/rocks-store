@@ -21,6 +21,7 @@
       label.textContent = text;
     };
     const playVideo = async () => {
+      if (document.getElementById('unboxing-dialog')?.open) return;
       if (!sourceLoaded) {
         video.querySelectorAll('source[data-src]').forEach(source => {
           source.src = source.dataset.src;

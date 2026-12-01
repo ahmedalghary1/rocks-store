@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from catalog.models import Category, HomepageProduct, Product
+from catalog.models import Category, HomepageProduct, Product, ProductVideo
 from marketing.models import Banner, Subscriber
 from .forms import ContactForm, NewsletterForm
 from .seo import absolute_url, faq_context, language_urls
@@ -63,6 +63,8 @@ def home(request):
     return render(request, "core/home.html", {
         "featured_products": homepage_products,
         "marketing_banner": banner,
+        "product_videos": ProductVideo.objects.filter(is_active=True, show_on_homepage=True,
+            product__is_active=True, product__category__is_active=True).exclude(video="").select_related("product"),
         **faq_context(),
     })
 

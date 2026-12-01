@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.forms import inlineformset_factory, modelform_factory
 
-from catalog.models import Product, ProductVariant, SpecificationTemplate, WarrantyTemplate
+from catalog.models import Product, ProductVariant, ProductVideo, SpecificationTemplate, WarrantyTemplate
 
 from .registry import FIELD_LABELS
 
@@ -36,6 +36,8 @@ class DashboardModelForm(forms.ModelForm):
                 widget.attrs.setdefault("rows", 5)
             if field.required:
                 widget.attrs["aria-required"] = "true"
+            if name == "video":
+                widget.attrs["accept"] = "video/mp4,.mp4"
 
     def clean(self):
         cleaned = super().clean()
@@ -71,6 +73,20 @@ class ProductControlForm(DashboardModelForm):
             if cleaned.get(f"{name}_ar") and not cleaned.get(name):
                 self.add_error(name, "أدخل النسخة الإنجليزية أيضًا.")
         return cleaned
+
+
+class ProductVideoControlForm(DashboardModelForm):
+    class Meta:
+        model = ProductVideo
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["product"].label_from_instance = lambda obj: f"{obj.name_ar or obj.name} ({obj.sku})"
+        self.fields["title_ar"].widget.attrs["placeholder"] = "قبل ما تطلبه… شوف إيه جوّه العلبة"
+        self.fields["title"].widget.attrs["placeholder"] = "Before you order, see what's inside"
+        self.fields["poster"].widget.attrs["accept"] = "image/jpeg,image/png,image/webp"
+        self.fields["show_on_homepage"].help_text = "يظهر كارت بعنوان الفيديو بعد المنتجات في الرئيسية، ويفتح الفيديو مباشرة عند الضغط. يظهر الفيديو أيضًا في صفحة المنتج قبل المواصفات."
 
 
 class ProductSelectionField(forms.ModelMultipleChoiceField):
@@ -192,6 +208,8 @@ def form_for(config):
         return UserControlForm
     if config["model"] is Product:
         return ProductControlForm
+    if config["model"] is ProductVideo:
+        return ProductVideoControlForm
     if config["model"] in (SpecificationTemplate, WarrantyTemplate):
         return modelform_factory(config["model"], form=SharedTextControlForm, fields=("name", "text", "text_ar", "products"))
     base_form = modelform_factory(config["model"], form=DashboardModelForm, fields="__all__", formfield_callback=_formfield_callback)

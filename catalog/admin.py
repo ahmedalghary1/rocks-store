@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.utils.html import format_html
-from .models import Category, HomepageProduct, Product, ProductAttribute, ProductImage, ProductSpecification, ProductVariant, SpecificationTemplate, WarrantyTemplate
+from .models import Category, HomepageProduct, Product, ProductVideo, ProductAttribute, ProductImage, ProductSpecification, ProductVariant, SpecificationTemplate, WarrantyTemplate
 
 
 class ProductImageInline(admin.TabularInline):
@@ -45,3 +45,10 @@ admin.site.register(HomepageProduct)
 
 admin.site.register(SpecificationTemplate)
 admin.site.register(WarrantyTemplate)
+
+@admin.register(ProductVideo)
+class ProductVideoAdmin(admin.ModelAdmin):
+    list_display = ("title_ar", "product", "show_on_homepage", "is_active", "sort_order")
+    list_filter = ("is_active", "show_on_homepage", "product")
+    search_fields = ("title", "title_ar", "product__name", "product__sku")
+    autocomplete_fields = ("product",)

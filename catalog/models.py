@@ -4,7 +4,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import translation
-from .validators import validate_image_size
+from .validators import validate_image_size, validate_product_video
 from core.image_processing import OptimizedImageFieldsMixin
 
 
@@ -204,6 +204,32 @@ class Product(OptimizedImageFieldsMixin, models.Model):
         else:
             quantities = list(self.variants.filter(is_active=True).values_list("stock_quantity", flat=True))
         return any(quantity > 0 for quantity in quantities) if quantities else self.stock_quantity > 0
+
+
+class ProductVideo(OptimizedImageFieldsMixin, models.Model):
+    optimized_image_fields = ("poster",)
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="videos", verbose_name="المنتج المرتبط")
+    title = models.CharField("عنوان الفيديو بالإنجليزية", max_length=180)
+    title_ar = models.CharField("عنوان الفيديو بالعربية", max_length=180)
+    video = models.FileField("ملف الفيديو", upload_to="products/videos/", validators=[validate_product_video],
+        help_text="MP4 حتى 50 ميجابايت. يُفضّل H.264 بدقة 720p مع تفعيل Fast Start، وحجم أقل من 15 ميجابايت. يبدأ التحميل عند الضغط فقط.")
+    poster = models.ImageField("صورة الغلاف", upload_to="products/videos/posters/", blank=True, validators=[validate_image_size],
+        help_text="اختياري. تُحسّن الصورة تلقائيًا إلى WebP ولا يُحمّل الفيديو لعرض الغلاف.")
+    show_on_homepage = models.BooleanField("إظهار رابط في الصفحة الرئيسية", default=False)
+    is_active = models.BooleanField("نشط", default=True)
+    sort_order = models.PositiveIntegerField("ترتيب العرض", default=0)
+
+    class Meta:
+        ordering = ("sort_order", "pk")
+        verbose_name = "فيديو منتج"
+        verbose_name_plural = "فيديوهات المنتجات"
+
+    def __str__(self):
+        return f"{self.title_ar} — {self.product}"
+
+    @property
+    def display_title(self):
+        return localized_value(self, "title")
 
 
 class ProductImage(OptimizedImageFieldsMixin, models.Model):

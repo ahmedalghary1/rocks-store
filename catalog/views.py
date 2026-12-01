@@ -44,7 +44,12 @@ def product_detail(request, slug):
     product = get_object_or_404(Product.objects.select_related("category", "specification_template", "warranty_template").prefetch_related("images", "specifications", "variants"), slug=slug, is_active=True, category__is_active=True)
     related = Product.objects.filter(category=product.category, is_active=True, category__is_active=True).select_related("category").prefetch_related("variants").exclude(pk=product.pk)[:4]
     product_og_image = absolute_url(request, product.main_image.url) if product.main_image else None
-    return render(request, "catalog/product_detail.html", {"product": product, "related_products": related, "product_og_image": product_og_image, "product_json_ld": product_schema(request, product), "breadcrumbs_json_ld": breadcrumbs_schema(request, product.category, product)})
+    return render(request, "catalog/product_detail.html", {
+        "product": product, "related_products": related, "product_og_image": product_og_image,
+        "product_json_ld": product_schema(request, product),
+        "breadcrumbs_json_ld": breadcrumbs_schema(request, product.category, product),
+        "product_videos": product.videos.filter(is_active=True).exclude(video="").select_related("product"),
+    })
 
 
 def quick_view(request, slug):
