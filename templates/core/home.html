@@ -6,7 +6,7 @@
   <link rel="preload" as="image" type="image/webp" fetchpriority="high" media="(min-width: 701px)" href="{% if marketing_banner.image %}{{ marketing_banner.image.url }}{% else %}{% static 'images/home/hero-ev-original.webp' %}{% endif %}">
   <link rel="preload" as="image" type="image/webp" fetchpriority="high" media="(max-width: 700px)" href="{% if marketing_banner.mobile_image %}{{ marketing_banner.mobile_image.url }}{% elif marketing_banner.image %}{{ marketing_banner.image.url }}{% else %}{% static 'images/home/hero-ev-original-mobile.webp' %}{% endif %}">
   <link rel="stylesheet" href="{% static 'css/home-redesign.css' %}">
-  {% if product_videos %}<link rel="stylesheet" href="{% static 'css/ev-unboxing.css' %}">{% endif %}
+  {% if product_videos %}{% include 'includes/product_video_styles.html' %}{% endif %}
   <script type="application/ld+json" nonce="{{ csp_nonce }}">{{ faq_json_ld }}</script>
 {% endblock %}
 {% block extra_js %}<script src="{% static 'js/home-video.js' %}" defer></script>{% if product_videos %}<script src="{% static 'js/ev-unboxing.js' %}" defer></script>{% endif %}{% endblock %}

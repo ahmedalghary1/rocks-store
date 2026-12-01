@@ -80,6 +80,12 @@ class ProductVideoTests(TestCase):
         detail = self.client.get(self.products[0].get_absolute_url())
         self.assertContains(detail, 'ev-button ev-button--solid ev-unboxing__cta')
         self.assertContains(home, 'ev-button ev-button--solid ev-unboxing__cta')
+        for page in (home, detail):
+            self.assertContains(page, 'data-product-video-styles', count=1)
+            self.assertNotContains(page, 'css/ev-unboxing.css')
+        for page in (home, detail):
+            self.assertContains(page, 'data-product-video-styles', count=1)
+            self.assertNotContains(page, 'css/ev-unboxing.css')
         self.assertContains(detail, 'data-unboxing-open')
         self.assertContains(detail, 'preload="none" data-unboxing-video')
         self.assertNotContains(detail, f'src="{film.video.url}"')
