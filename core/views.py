@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import connection, transaction
-from django.db.models import Case, Exists, F, IntegerField, Q, Value, When
+from django.db.models import Case, Exists, F, IntegerField, Prefetch, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -63,8 +63,12 @@ def home(request):
     return render(request, "core/home.html", {
         "featured_products": homepage_products,
         "marketing_banner": banner,
-        "product_videos": ProductVideo.objects.filter(is_active=True, show_on_homepage=True,
-            product__is_active=True, product__category__is_active=True).exclude(video="").select_related("product"),
+        "product_videos": ProductVideo.objects.filter(
+            is_active=True, show_on_homepage=True,
+            products__is_active=True, products__category__is_active=True,
+        ).exclude(video="").distinct().prefetch_related(
+            Prefetch("products", queryset=products.order_by("pk"), to_attr="public_products"),
+        ),
         **faq_context(),
     })
 

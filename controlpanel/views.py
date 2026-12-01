@@ -106,6 +106,8 @@ def _raw_display(obj, name):
         return {"kind": "empty", "text": "—"}
     if isinstance(field, models.BooleanField):
         return {"kind": "boolean", "value": bool(value), "text": "نعم" if value else "لا"}
+    if isinstance(field, models.ManyToManyField):
+        return "، ".join(str(item) for item in value.all()) or "—"
     if isinstance(field, models.DateTimeField) and value:
         return date_format(timezone.localtime(value), "Y-m-d، H:i")
     if isinstance(field, models.DateField) and value:
@@ -119,6 +121,8 @@ def _queryset(config):
     queryset = config["model"].objects.all()
     if config.get("select"):
         queryset = queryset.select_related(*config["select"])
+    if config.get("prefetch"):
+        queryset = queryset.prefetch_related(*config["prefetch"])
     if not queryset.ordered:
         queryset = queryset.order_by("-pk")
     return queryset
@@ -597,6 +601,8 @@ def _apply_filters(request, queryset, config):
         value = request.GET.get(name, "")
         if value != "":
             queryset = queryset.filter(**{name: value})
+    if config.get("distinct"):
+        queryset = queryset.distinct()
     return queryset, q
 
 
@@ -610,7 +616,7 @@ def _filter_options(request, config):
             values = [("1", "نعم"), ("0", "لا")]
         elif field.choices:
             values = [(value, CHOICE_LABELS.get(value, label)) for value, label in field.choices]
-        elif isinstance(field, models.ForeignKey):
+        elif isinstance(field, (models.ForeignKey, models.ManyToManyField)):
             values = [(str(item.pk), str(item)) for item in field.remote_field.model.objects.all()[:200]]
         options.append({"name": name, "label": _field_label(model, name), "values": values, "selected": request.GET.get(name, "")})
     return options
@@ -622,7 +628,7 @@ def _export_csv(queryset, config):
     response["Content-Disposition"] = f'attachment; filename="{config["model"]._meta.model_name}.csv"'
     writer = csv.writer(response)
     writer.writerow([_field_label(config["model"], name) for name in config["list"]])
-    for obj in queryset.iterator():
+    for obj in queryset.iterator(chunk_size=2000):
         row = []
         for name in config["list"]:
             displayed = _raw_display(obj, name)

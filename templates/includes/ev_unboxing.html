@@ -6,7 +6,23 @@
     <div class="ev-unboxing__list">
       {% for film in product_videos %}
       <article class="ev-unboxing__card" id="product-video-{{ film.pk }}">
-        <div class="ev-unboxing__copy"><span class="ev-unboxing__label">{% if video_language == 'ar' %}التفاصيل تبدأ من هنا{% else %}TAKE A CLOSER LOOK{% endif %}</span><h3>{{ film.display_title }}</h3><p>{{ film.product.display_name }}</p>{% if unboxing_home %}<a class="ev-unboxing__product" href="{{ film.product.get_absolute_url }}#product-video-{{ film.pk }}">{% if video_language == 'ar' %}تفاصيل المنتج ومواصفاته{% else %}Product details &amp; specifications{% endif %}</a>{% else %}<p class="ev-unboxing__description">{% if video_language == 'ar' %}تعرّف على المنتج ومحتويات العلبة قبل اختيارك.{% else %}Explore the product and what's in the box before you choose.{% endif %}</p>{% endif %}</div>
+        <div class="ev-unboxing__copy">
+          <span class="ev-unboxing__label">{% if video_language == 'ar' %}التفاصيل تبدأ من هنا{% else %}TAKE A CLOSER LOOK{% endif %}</span>
+          <h3>{{ film.display_title }}</h3>
+          {% if unboxing_home %}
+            {% for linked_product in film.public_products %}
+              <div>
+                {% if forloop.first and forloop.last %}<p>{{ linked_product.display_name }}</p>{% endif %}
+                <a class="ev-unboxing__product" href="{{ linked_product.get_absolute_url }}#product-video-{{ film.pk }}">
+                  {% if forloop.first and forloop.last %}{% if video_language == 'ar' %}تفاصيل المنتج ومواصفاته{% else %}Product details &amp; specifications{% endif %}{% else %}{{ linked_product.display_name }}{% endif %}
+                </a>
+              </div>
+            {% endfor %}
+          {% else %}
+            <p>{{ product.display_name }}</p>
+            <p class="ev-unboxing__description">{% if video_language == 'ar' %}تعرّف على المنتج ومحتويات العلبة قبل اختيارك.{% else %}Explore the product and what's in the box before you choose.{% endif %}</p>
+          {% endif %}
+        </div>
         {% include "includes/product_video_button.html" %}
       </article>
       {% endfor %}

@@ -208,7 +208,7 @@ class Product(OptimizedImageFieldsMixin, models.Model):
 
 class ProductVideo(OptimizedImageFieldsMixin, models.Model):
     optimized_image_fields = ("poster",)
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="videos", verbose_name="المنتج المرتبط")
+    products = models.ManyToManyField(Product, related_name="videos", verbose_name="المنتجات المرتبطة")
     title = models.CharField("عنوان الفيديو بالإنجليزية", max_length=180)
     title_ar = models.CharField("عنوان الفيديو بالعربية", max_length=180)
     video = models.FileField("ملف الفيديو", upload_to="products/videos/", validators=[validate_product_video],
@@ -227,7 +227,7 @@ class ProductVideo(OptimizedImageFieldsMixin, models.Model):
         verbose_name_plural = "فيديوهات المنتجات"
 
     def __str__(self):
-        return f"{self.title_ar} — {self.product}"
+        return self.title_ar or self.title
 
     @property
     def display_title(self):

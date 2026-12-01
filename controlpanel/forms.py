@@ -75,24 +75,30 @@ class ProductControlForm(DashboardModelForm):
         return cleaned
 
 
+class ProductSelectionField(forms.ModelMultipleChoiceField):
+    def label_from_instance(self, obj):
+        return f"{obj.name_ar or obj.name} — {obj.name} ({obj.sku})"
+
+
 class ProductVideoControlForm(DashboardModelForm):
+    products = ProductSelectionField(
+        queryset=Product.objects.order_by("name", "pk"),
+        label="المنتجات المرتبطة",
+        widget=forms.CheckboxSelectMultiple,
+        help_text="اختر منتجًا واحدًا أو أكثر. يظهر نفس الفيديو في صفحة كل منتج تختاره.",
+    )
+
     class Meta:
         model = ProductVideo
         exclude = ("poster",)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["video"].help_text = "MP4 حتى 50 ميجابايت. يُفضّل H.264 مع Fast Start وحجم أقل من 15 ميجابايت. تظهر لقطة بداية من الفيديو بدون صورة غلاف، ويبدأ التشغيل عند الضغط."
-        self.fields["video"].help_text = "MP4 حتى 50 ميجابايت. يُفضّل H.264 مع Fast Start وحجم أقل من 15 ميجابايت. تظهر لقطة بداية من الفيديو بدون صورة غلاف، ويبدأ التشغيل عند الضغط."
-        self.fields["product"].label_from_instance = lambda obj: f"{obj.name_ar or obj.name} ({obj.sku})"
+        self.fields["products"].widget.attrs["class"] = "cp-product-options"
+        self.fields["video"].help_text = "MP4 حتى 50 ميجابايت. عند تعديل المنتجات يمكنك الاحتفاظ بالملف المرفوع."
         self.fields["title_ar"].widget.attrs["placeholder"] = "قبل ما تطلبه… شوف إيه جوّه العلبة"
         self.fields["title"].widget.attrs["placeholder"] = "Before you order, see what's inside"
         self.fields["show_on_homepage"].help_text = "يظهر كارت بعنوان الفيديو بعد المنتجات في الرئيسية، ويفتح الفيديو مباشرة عند الضغط. يظهر الفيديو أيضًا في صفحة المنتج قبل المواصفات."
-
-
-class ProductSelectionField(forms.ModelMultipleChoiceField):
-    def label_from_instance(self, obj):
-        return f"{obj.name_ar or obj.name} — {obj.name} ({obj.sku})"
 
 
 class SharedTextControlForm(DashboardModelForm):

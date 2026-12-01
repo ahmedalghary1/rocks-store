@@ -42,7 +42,7 @@ class ProductVideoTests(TestCase):
         self.addCleanup(settings.disable)
 
     def payload(self, **changes):
-        data = {"product": self.products[0].pk, "title": "What's in the box?",
+        data = {"products": [self.products[0].pk], "title": "What's in the box?",
                 "title_ar": "شوف إيه جوه العلبة", "video": mp4(),
                 "show_on_homepage": "on", "is_active": "on", "sort_order": 0}
         data.update(changes)
@@ -52,17 +52,35 @@ class ProductVideoTests(TestCase):
         self.client.force_login(self.staff)
         create = reverse("controlpanel:create", args=("product-videos",))
         self.assertContains(self.client.get(create), 'accept="video/mp4,.mp4"')
-        response = self.client.post(create, self.payload())
+        self.assertContains(self.client.get(create), "data-product-search")
+        self.assertEqual(self.client.post(create, self.payload(products=[])).status_code, 200)
+        self.assertFalse(ProductVideo.objects.exists())
+        response = self.client.post(create, self.payload(products=[product.pk for product in self.products]))
         self.assertEqual(response.status_code, 302)
         film = ProductVideo.objects.get()
         self.assertTrue(film.video.storage.exists(film.video.name))
-        self.assertEqual(film.product, self.products[0])
+        original_file = film.video.name
+        self.assertCountEqual(film.products.all(), self.products)
+        for product in self.products:
+            self.assertContains(self.client.get(product.get_absolute_url()), f'href="{film.video.url}"')
+        home = self.client.get(reverse("core:home"))
+        self.assertContains(home, f'href="{film.video.url}"', count=1)
+        for product in self.products:
+            self.assertContains(home, f'{product.get_absolute_url()}#product-video-{film.pk}')
+
+        listing = reverse("controlpanel:list", args=("product-videos",))
+        self.assertContains(self.client.get(listing, {"q": "Cable"}), film.title_ar, count=1)
+        self.assertContains(self.client.get(listing, {"products": self.products[1].pk}), film.title_ar, count=1)
+        self.assertContains(self.client.get(listing, {"export": "csv"}), film.title_ar, count=1)
         edit = reverse("controlpanel:edit", args=("product-videos", film.pk))
-        data = self.payload(product=self.products[1].pk)
+        self.assertCountEqual(self.client.get(edit).context["form"]["products"].value(),
+                              [product.pk for product in self.products])
+        data = self.payload(products=[self.products[1].pk])
         del data["video"]
         self.assertEqual(self.client.post(edit, data).status_code, 302)
         film.refresh_from_db()
-        self.assertEqual(film.product, self.products[1])
+        self.assertEqual(list(film.products.all()), [self.products[1]])
+        self.assertEqual(film.video.name, original_file)
         self.assertNotContains(self.client.get(self.products[0].get_absolute_url()), "data-unboxing-open")
         self.assertContains(self.client.get(self.products[1].get_absolute_url()), "data-unboxing-open")
         film.delete()
@@ -70,8 +88,9 @@ class ProductVideoTests(TestCase):
         self.assertNotContains(self.client.get(reverse("core:home")), "data-unboxing-open")
 
     def test_public_visibility_language_and_deferred_source(self):
-        film = ProductVideo.objects.create(product=self.products[0], title="Cable unboxing",
+        film = ProductVideo.objects.create(title="Cable unboxing",
             title_ar="فتح علبة الكابل", video=mp4(), show_on_homepage=True)
+        film.products.add(self.products[0])
         home = self.client.get(reverse("core:home"))
         self.assertContains(home, 'data-video-title="Cable unboxing"')
         self.assertContains(home, f'href="{film.video.url}"')
@@ -103,13 +122,16 @@ class ProductVideoTests(TestCase):
         self.assertNotContains(self.client.get(self.products[0].get_absolute_url()), "data-unboxing-open")
 
     def test_inactive_product_and_category_hide_home_video(self):
-        ProductVideo.objects.create(product=self.products[0], title="Cable unboxing",
+        film = ProductVideo.objects.create(title="Cable unboxing",
             title_ar="فتح العلبة", video=mp4(), show_on_homepage=True)
+        film.products.add(*self.products)
         self.products[0].is_active = False
         self.products[0].save()
-        self.assertNotContains(self.client.get(reverse("core:home")), "data-unboxing-open")
-        self.products[0].is_active = True
-        self.products[0].save()
+        home = self.client.get(reverse("core:home"))
+        self.assertContains(home, "data-unboxing-open", count=1)
+        self.assertNotContains(home, f'{self.products[0].get_absolute_url()}#product-video-{film.pk}')
+        self.products[0].delete()
+        self.assertContains(self.client.get(self.products[1].get_absolute_url()), f'href="{film.video.url}"')
         self.category.is_active = False
         self.category.save()
         self.assertNotContains(self.client.get(reverse("core:home")), "data-unboxing-open")
@@ -131,8 +153,9 @@ class ProductVideoTests(TestCase):
         self.assertFalse(ProductVideo.objects.exists())
 
     def test_dimensions_saved_on_upload_and_replacement_without_poster(self):
-        film = ProductVideo.objects.create(product=self.products[0], title="Unboxing", title_ar="فتح العلبة",
+        film = ProductVideo.objects.create(title="Unboxing", title_ar="فتح العلبة",
             video=SimpleUploadedFile("portrait.mp4", dimensioned_mp4(), "video/mp4"))
+        film.products.add(self.products[0])
         self.assertEqual((film.video_width, film.video_height), (480, 848))
         response = self.client.get(self.products[0].get_absolute_url())
         self.assertContains(response, 'data-video-ratio="0.566038"')

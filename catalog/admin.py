@@ -49,7 +49,14 @@ admin.site.register(WarrantyTemplate)
 @admin.register(ProductVideo)
 class ProductVideoAdmin(admin.ModelAdmin):
     exclude = ("poster",)
-    list_display = ("title_ar", "product", "show_on_homepage", "is_active", "sort_order")
-    list_filter = ("is_active", "show_on_homepage", "product")
-    search_fields = ("title", "title_ar", "product__name", "product__sku")
-    autocomplete_fields = ("product",)
+    list_display = ("title_ar", "linked_products", "show_on_homepage", "is_active", "sort_order")
+    list_filter = ("is_active", "show_on_homepage", "products")
+    search_fields = ("title", "title_ar", "products__name", "products__name_ar", "products__sku")
+    autocomplete_fields = ("products",)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("products")
+
+    @admin.display(description="المنتجات المرتبطة")
+    def linked_products(self, obj):
+        return "، ".join(product.name_ar or product.name for product in obj.products.all())
