@@ -78,14 +78,13 @@ class ProductControlForm(DashboardModelForm):
 class ProductVideoControlForm(DashboardModelForm):
     class Meta:
         model = ProductVideo
-        fields = "__all__"
+        exclude = ("poster",)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["product"].label_from_instance = lambda obj: f"{obj.name_ar or obj.name} ({obj.sku})"
         self.fields["title_ar"].widget.attrs["placeholder"] = "قبل ما تطلبه… شوف إيه جوّه العلبة"
         self.fields["title"].widget.attrs["placeholder"] = "Before you order, see what's inside"
-        self.fields["poster"].widget.attrs["accept"] = "image/jpeg,image/png,image/webp"
         self.fields["show_on_homepage"].help_text = "يظهر كارت بعنوان الفيديو بعد المنتجات في الرئيسية، ويفتح الفيديو مباشرة عند الضغط. يظهر الفيديو أيضًا في صفحة المنتج قبل المواصفات."
 
 

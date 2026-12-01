@@ -48,6 +48,7 @@ admin.site.register(WarrantyTemplate)
 
 @admin.register(ProductVideo)
 class ProductVideoAdmin(admin.ModelAdmin):
+    exclude = ("poster",)
     list_display = ("title_ar", "product", "show_on_homepage", "is_active", "sort_order")
     list_filter = ("is_active", "show_on_homepage", "product")
     search_fields = ("title", "title_ar", "product__name", "product__sku")

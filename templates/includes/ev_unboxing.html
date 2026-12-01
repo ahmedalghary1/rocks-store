@@ -6,10 +6,10 @@
     <div class="ev-unboxing__list">
       {% for film in product_videos %}
       <article class="ev-unboxing__card" id="product-video-{{ film.pk }}">
-        {% if film.poster %}<img class="ev-unboxing__poster" src="{{ film.poster.url }}" alt="" width="320" height="180" loading="lazy" decoding="async">{% endif %}
         <div class="ev-unboxing__copy"><h3>{{ film.display_title }}</h3><p>{{ film.product.display_name }}</p>{% if unboxing_home %}<a class="ev-unboxing__product" href="{{ film.product.get_absolute_url }}#product-video-{{ film.pk }}">{% if video_language == 'ar' %}اعرف مواصفات المنتج{% else %}Explore this product{% endif %}</a>{% endif %}</div>
-        <a class="ev-unboxing__play" href="{{ film.video.url }}" data-unboxing-open data-video-title="{{ film.display_title }}"{% if film.poster %} data-video-poster="{{ film.poster.url }}"{% endif %} aria-haspopup="dialog" aria-controls="unboxing-dialog" aria-label="{% if video_language == 'ar' %}شاهد الفيديو: {% else %}Watch video: {% endif %}{{ film.display_title }}">
-          <span class="ev-unboxing__play-icon" aria-hidden="true">▶</span><span>{% if video_language == 'ar' %}شاهد الفيديو{% else %}Watch video{% endif %}</span>
+        <a class="ev-unboxing__play{% if not unboxing_home %} ev-unboxing__frame{% endif %}" href="{{ film.video.url }}" data-unboxing-open data-video-title="{{ film.display_title }}" data-video-ratio="{{ film.video_ratio }}" style="--video-ratio:{{ film.video_ratio }}" aria-haspopup="dialog" aria-controls="unboxing-dialog" aria-label="{% if video_language == 'ar' %}شاهد الفيديو: {% else %}Watch video: {% endif %}{{ film.display_title }}">
+          {% if not unboxing_home %}<video playsinline preload="none" tabindex="-1" aria-hidden="true"></video>{% endif %}
+          <span class="ev-unboxing__play-content"><span class="ev-unboxing__play-icon" aria-hidden="true">▶</span><span>{% if video_language == 'ar' %}شاهد الفيديو{% else %}Watch video{% endif %}</span></span>
         </a>
       </article>
       {% endfor %}

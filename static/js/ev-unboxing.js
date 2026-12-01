@@ -4,6 +4,11 @@
   if (!video || typeof dialog.showModal !== 'function') return;
   const error = dialog.querySelector('[data-unboxing-error]');
   let opener;
+  const fitVideo = ratio => {
+    if (Number.isFinite(ratio) && ratio > 0) {
+      dialog.style.setProperty('--video-ratio', String(ratio));
+    }
+  };
 
   document.querySelectorAll('[data-unboxing-open]').forEach(link => {
     link.addEventListener('click', event => {
@@ -13,12 +18,12 @@
       opener = link;
       dialog.querySelector('#unboxing-dialog-title').textContent = link.dataset.videoTitle;
       dialog.querySelector('[data-unboxing-direct]').href = link.href;
+      fitVideo(Number(link.dataset.videoRatio) || 9 / 16);
       dialog.showModal();
       document.querySelectorAll('video').forEach(other => {
         if (other !== video) other.pause();
       });
       if (video.src !== link.href) {
-        video.poster = link.dataset.videoPoster || '';
         video.src = link.href;
         video.load();
       }
@@ -44,6 +49,9 @@
     opener?.focus();
   });
   video.addEventListener('error', () => { error.hidden = false; });
+  video.addEventListener('loadedmetadata', () => {
+    fitVideo(video.videoWidth / video.videoHeight);
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) video.pause();
   });

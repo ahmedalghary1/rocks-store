@@ -218,6 +218,8 @@ class ProductVideo(OptimizedImageFieldsMixin, models.Model):
     show_on_homepage = models.BooleanField("إظهار رابط في الصفحة الرئيسية", default=False)
     is_active = models.BooleanField("نشط", default=True)
     sort_order = models.PositiveIntegerField("ترتيب العرض", default=0)
+    video_width = models.PositiveIntegerField(default=0, editable=False)
+    video_height = models.PositiveIntegerField(default=0, editable=False)
 
     class Meta:
         ordering = ("sort_order", "pk")
@@ -230,6 +232,19 @@ class ProductVideo(OptimizedImageFieldsMixin, models.Model):
     @property
     def display_title(self):
         return localized_value(self, "title")
+
+    @property
+    def video_ratio(self):
+        return f"{self.video_width / self.video_height:.6f}" if self.video_width and self.video_height else "0.562500"
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if self.video and not self.video._committed and (update_fields is None or "video" in update_fields):
+            from .video_metadata import mp4_dimensions
+            self.video_width, self.video_height = mp4_dimensions(self.video)
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"video_width", "video_height"}
+        super().save(*args, **kwargs)
 
 
 class ProductImage(OptimizedImageFieldsMixin, models.Model):

@@ -4,10 +4,9 @@
 .ev-unboxing__heading h2{font-size:clamp(1.5rem,2.8vw,2.2rem);line-height:1.5;margin:8px 0}
 .ev-unboxing__list{display:grid;gap:16px}
 .ev-unboxing__card[id]{scroll-margin-top:110px}
-.ev-unboxing__poster{width:160px;height:100px;object-fit:cover;border-radius:12px}
 .ev-unboxing__copy h3{font-size:1.25rem;line-height:1.6;margin:0 0 8px}
 .ev-unboxing__card{display:flex;align-items:center;justify-content:space-between;gap:32px;padding:32px 40px;border:1px solid #cfe3d5;border-radius:24px;background:linear-gradient(120deg,#f1f8f2,#fff);color:#10261d;box-sizing:border-box}
-.ev-unboxing__copy{max-width:760px}
+.ev-unboxing__copy{max-width:760px;min-width:0;overflow-wrap:anywhere}
 .ev-unboxing__eyebrow{font-size:.875rem;font-weight:700;letter-spacing:.1em;color:#247c35}
 .ev-unboxing__copy h2{font-size:clamp(1.5rem,2.8vw,2.2rem);line-height:1.45;margin:10px 0}
 .ev-unboxing__copy p{font-size:1rem;line-height:1.8;margin:0;color:#50665a}
@@ -15,14 +14,19 @@
 .ev-unboxing__play{display:flex;align-items:center;justify-content:center;gap:14px;flex-shrink:0;padding:18px 24px;border-radius:16px;background:#072215;color:#fff;text-decoration:none;font-size:1rem;font-weight:700}
 .ev-unboxing__play small{display:block;margin-top:4px;font-size:.875rem;font-weight:400;color:#d1e7d6}
 .ev-unboxing__play-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#59e13b;color:#072215;direction:ltr}
+.ev-unboxing__play-content{display:flex;align-items:center;gap:14px;position:relative;z-index:1}
+.ev-unboxing__frame{position:relative;display:grid;place-items:center;flex:0 1 auto;align-self:center;width:min(100%,440px,calc(56svh * var(--video-ratio,.5625)));max-width:100%;min-width:0;aspect-ratio:var(--video-ratio,.5625);padding:0;overflow:hidden;background:#07120f;border:1px solid #355641}
+.ev-unboxing__frame>video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.ev-unboxing__frame .ev-unboxing__play-content{flex-direction:column;padding:12px;text-align:center}
+.ev-unboxing__frame .ev-unboxing__play-icon{width:60px;height:60px;font-size:1.25rem}
 .ev-unboxing__play:hover{background:#164b2b}
 .ev-unboxing a:focus-visible,.ev-unboxing-dialog button:focus-visible{outline:3px solid #239a3b;outline-offset:5px}
-.ev-unboxing-dialog{width:min(960px,calc(100% - 32px));max-height:85dvh;padding:0;border:1px solid #355641;border-radius:20px;background:#07120f;color:#fff;overflow:auto;box-sizing:border-box}
+.ev-unboxing-dialog{width:min(960px,calc(100vw - 24px),calc(72dvh * var(--video-ratio,.5625) + 2px));max-width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:0;border:1px solid #355641;border-radius:20px;background:#07120f;color:#fff;overflow:auto;box-sizing:border-box}
 .ev-unboxing-dialog::backdrop{background:rgba(0,0,0,.82)}
 .ev-unboxing-dialog header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px}
-.ev-unboxing-dialog h2{font-size:1rem;line-height:1.6;margin:0}
+.ev-unboxing-dialog h2{font-size:1rem;line-height:1.6;margin:0;min-width:0;overflow-wrap:anywhere}
 .ev-unboxing-dialog button{flex-shrink:0;width:44px;height:44px;border:1px solid #607969;border-radius:50%;background:transparent;color:#fff;font-size:1.8rem;cursor:pointer}
-.ev-unboxing-dialog video{display:block;width:100%;max-height:65dvh;aspect-ratio:16/9;background:#000}
+.ev-unboxing-dialog video{display:block;width:100%;height:auto;max-height:72dvh;aspect-ratio:var(--video-ratio,.5625);object-fit:contain;background:#000}
 .ev-unboxing-dialog p{padding:0 20px 16px;font-size:1rem}
 .ev-unboxing-dialog a{color:#81ef74;text-decoration:underline}
-@media(max-width:700px){.ev-unboxing__card{flex-direction:column;align-items:stretch;padding:24px;gap:24px}.ev-unboxing__poster{width:100%;height:auto;max-height:200px;object-fit:contain}.ev-unboxing__play{align-self:flex-start}.ev-unboxing{padding-bottom:36px}}
+@media(max-width:700px){.ev-unboxing__card{flex-direction:column;align-items:stretch;padding:24px;gap:24px}.ev-unboxing__play{align-self:flex-start}.ev-unboxing__frame{align-self:center}.ev-unboxing{padding-bottom:36px}}

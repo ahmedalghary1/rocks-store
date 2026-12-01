@@ -1,4 +1,6 @@
 from tempfile import TemporaryDirectory
+from io import BytesIO
+import struct
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -8,10 +10,19 @@ from django.urls import reverse
 
 from .models import Category, Product, ProductVideo
 from .validators import validate_product_video
+from .video_metadata import mp4_dimensions
 
 
 def mp4(name="unboxing.mp4"):
     return SimpleUploadedFile(name, b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 24, "video/mp4")
+
+
+def dimensioned_mp4(width=480, height=848, rotated=False):
+    def box(kind, data):
+        return struct.pack(">I4s", len(data) + 8, kind) + data
+    matrix = (0, 65536, 0, -65536, 0, 0, 0, 0, 1073741824) if rotated else (65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824)
+    header = bytes(40) + struct.pack(">9iII", *matrix, width * 65536, height * 65536)
+    return box(b"ftyp", b"mp42" + bytes(12)) + box(b"mdat", bytes(1024 * 1024)) + box(b"moov", box(b"trak", box(b"tkhd", header)))
 
 
 class ProductVideoTests(TestCase):
@@ -104,3 +115,34 @@ class ProductVideoTests(TestCase):
         url = reverse("controlpanel:create", args=("product-videos",))
         self.assertEqual(self.client.post(url, self.payload()).status_code, 302)
         self.assertFalse(ProductVideo.objects.exists())
+
+    def test_dimensions_saved_on_upload_and_replacement_without_poster(self):
+        film = ProductVideo.objects.create(product=self.products[0], title="Unboxing", title_ar="فتح العلبة",
+            video=SimpleUploadedFile("portrait.mp4", dimensioned_mp4(), "video/mp4"))
+        self.assertEqual((film.video_width, film.video_height), (480, 848))
+        response = self.client.get(self.products[0].get_absolute_url())
+        self.assertContains(response, 'data-video-ratio="0.566038"')
+        self.assertContains(response, 'class="ev-unboxing__play ev-unboxing__frame"')
+        self.assertNotContains(response, 'poster=')
+        self.assertNotContains(response, f'src="{film.video.url}"')
+        film.video = SimpleUploadedFile("landscape.mp4", dimensioned_mp4(1920, 1080), "video/mp4")
+        film.save()
+        film.refresh_from_db()
+        self.assertEqual((film.video_width, film.video_height), (1920, 1080))
+        self.client.force_login(self.staff)
+        form = self.client.get(reverse("controlpanel:create", args=("product-videos",)))
+        self.assertNotContains(form, 'name="poster"')
+
+    def test_dimensions_handle_rotation_and_skip_large_media_payload(self):
+        class MeasuredFile(BytesIO):
+            bytes_read = 0
+            def read(self, size=-1):
+                data = super().read(size)
+                self.bytes_read += len(data)
+                return data
+        video = MeasuredFile(dimensioned_mp4(1920, 1080, rotated=True))
+        video.seek(5)
+        self.assertEqual(mp4_dimensions(video), (1080, 1920))
+        self.assertEqual(video.tell(), 5)
+        self.assertLess(video.bytes_read, 512)
+        self.assertEqual(mp4_dimensions(BytesIO(b"invalid")), (0, 0))
