@@ -63,8 +63,8 @@ class ProductVideoTests(TestCase):
         self.assertEqual(self.client.post(edit, data).status_code, 302)
         film.refresh_from_db()
         self.assertEqual(film.product, self.products[1])
-        self.assertNotContains(self.client.get(self.products[0].get_absolute_url()), "data-unboxing-open")
-        self.assertContains(self.client.get(self.products[1].get_absolute_url()), "data-unboxing-open")
+        self.assertNotContains(self.client.get(self.products[0].get_absolute_url()), "data-inline-product-video")
+        self.assertContains(self.client.get(self.products[1].get_absolute_url()), "data-inline-product-video")
         film.delete()
         self.assertFalse(film.video.storage.exists(film.video.name))
         self.assertNotContains(self.client.get(reverse("core:home")), "data-unboxing-open")
@@ -72,21 +72,26 @@ class ProductVideoTests(TestCase):
     def test_public_visibility_language_and_deferred_source(self):
         film = ProductVideo.objects.create(product=self.products[0], title="Cable unboxing",
             title_ar="فتح علبة الكابل", video=mp4(), show_on_homepage=True)
-        for url in (reverse("core:home"), self.products[0].get_absolute_url()):
-            response = self.client.get(url)
-            self.assertContains(response, 'data-video-title="Cable unboxing"')
-            self.assertContains(response, f'href="{film.video.url}"')
-            self.assertContains(response, 'preload="none" data-unboxing-video')
-            self.assertNotContains(response, f'src="{film.video.url}"')
+        home = self.client.get(reverse("core:home"))
+        self.assertContains(home, 'data-video-title="Cable unboxing"')
+        self.assertContains(home, f'href="{film.video.url}"')
+        self.assertContains(home, 'preload="none" data-unboxing-video')
+        self.assertNotContains(home, f'src="{film.video.url}"')
+        detail = self.client.get(self.products[0].get_absolute_url())
+        self.assertContains(detail, f'preload="metadata" src="{film.video.url}#t=0.1"')
+        self.assertContains(detail, 'data-inline-product-video')
+        self.assertNotContains(detail, 'autoplay')
+        self.assertNotContains(detail, 'poster=')
+        self.assertNotContains(detail, 'id="unboxing-dialog"')
         self.assertContains(self.client.get("/ar/"), "فتح علبة الكابل")
-        self.assertNotContains(self.client.get(self.products[1].get_absolute_url()), "data-unboxing-open")
+        self.assertNotContains(self.client.get(self.products[1].get_absolute_url()), "data-inline-product-video")
         film.show_on_homepage = False
         film.save()
         self.assertNotContains(self.client.get(reverse("core:home")), "data-unboxing-open")
-        self.assertContains(self.client.get(self.products[0].get_absolute_url()), "data-unboxing-open")
+        self.assertContains(self.client.get(self.products[0].get_absolute_url()), "data-inline-product-video")
         film.is_active = False
         film.save()
-        self.assertNotContains(self.client.get(self.products[0].get_absolute_url()), "data-unboxing-open")
+        self.assertNotContains(self.client.get(self.products[0].get_absolute_url()), "data-inline-product-video")
 
     def test_inactive_product_and_category_hide_home_video(self):
         ProductVideo.objects.create(product=self.products[0], title="Cable unboxing",
@@ -122,9 +127,9 @@ class ProductVideoTests(TestCase):
         self.assertEqual((film.video_width, film.video_height), (480, 848))
         response = self.client.get(self.products[0].get_absolute_url())
         self.assertContains(response, 'data-video-ratio="0.566038"')
-        self.assertContains(response, 'class="ev-unboxing__play ev-unboxing__frame"')
+        self.assertContains(response, 'class="ev-unboxing__frame"')
         self.assertNotContains(response, 'poster=')
-        self.assertNotContains(response, f'src="{film.video.url}"')
+        self.assertContains(response, f'src="{film.video.url}#t=0.1"')
         film.video = SimpleUploadedFile("landscape.mp4", dimensioned_mp4(1920, 1080), "video/mp4")
         film.save()
         film.refresh_from_db()

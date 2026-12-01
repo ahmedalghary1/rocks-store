@@ -1,4 +1,31 @@
 (() => {
+  const pauseOthers = current => {
+    document.querySelectorAll('video').forEach(other => {
+      if (other !== current) other.pause();
+    });
+  };
+  document.querySelectorAll('[data-inline-video-shell]').forEach(shell => {
+    const player = shell.querySelector('[data-inline-product-video]');
+    const play = shell.querySelector('[data-inline-product-play]');
+    if (!player || !play) return;
+    play.hidden = false;
+    play.addEventListener('click', () => {
+      pauseOthers(player);
+      player.play().catch(() => { play.hidden = true; });
+    });
+    player.addEventListener('play', () => {
+      play.hidden = true;
+      pauseOthers(player);
+    });
+    player.addEventListener('loadedmetadata', () => {
+      if (player.videoWidth && player.videoHeight) {
+        shell.style.setProperty('--video-ratio', String(player.videoWidth / player.videoHeight));
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) player.pause();
+    });
+  });
   const dialog = document.getElementById('unboxing-dialog');
   const video = dialog?.querySelector('[data-unboxing-video]');
   if (!video || typeof dialog.showModal !== 'function') return;
@@ -20,9 +47,7 @@
       dialog.querySelector('[data-unboxing-direct]').href = link.href;
       fitVideo(Number(link.dataset.videoRatio) || 9 / 16);
       dialog.showModal();
-      document.querySelectorAll('video').forEach(other => {
-        if (other !== video) other.pause();
-      });
+      pauseOthers(video);
       if (video.src !== link.href) {
         video.src = link.href;
         video.load();

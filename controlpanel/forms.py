@@ -82,6 +82,8 @@ class ProductVideoControlForm(DashboardModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["video"].help_text = "MP4 حتى 50 ميجابايت. يُفضّل H.264 مع Fast Start وحجم أقل من 15 ميجابايت. تظهر لقطة بداية من الفيديو بدون صورة غلاف، ويبدأ التشغيل عند الضغط."
+        self.fields["video"].help_text = "MP4 حتى 50 ميجابايت. يُفضّل H.264 مع Fast Start وحجم أقل من 15 ميجابايت. تظهر لقطة بداية من الفيديو بدون صورة غلاف، ويبدأ التشغيل عند الضغط."
         self.fields["product"].label_from_instance = lambda obj: f"{obj.name_ar or obj.name} ({obj.sku})"
         self.fields["title_ar"].widget.attrs["placeholder"] = "قبل ما تطلبه… شوف إيه جوّه العلبة"
         self.fields["title"].widget.attrs["placeholder"] = "Before you order, see what's inside"
