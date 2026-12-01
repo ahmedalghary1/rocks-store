@@ -8,54 +8,20 @@
     const player = shell.querySelector('[data-inline-product-video]');
     const play = shell.querySelector('[data-inline-product-play]');
     if (!player || !play) return;
-    const card = shell.closest?.('article');
-    const duration = card?.querySelector('[data-video-duration]');
-    const status = card?.querySelector('[data-inline-video-status]');
-    const error = card?.querySelector('[data-inline-video-error]');
-    const isArabic = document.documentElement?.lang === 'ar';
-    const clearStatus = () => { if (status) status.textContent = ''; };
     play.hidden = false;
     play.addEventListener('click', () => {
-      if (error) error.hidden = true;
       pauseOthers(player);
-      player.play().catch(() => {
-        play.hidden = true;
-        if (error && player.error) error.hidden = false;
-        clearStatus();
-      });
+      player.play().catch(() => { play.hidden = true; });
     });
     player.addEventListener('play', () => {
       play.hidden = true;
       pauseOthers(player);
     });
-    const syncMetadata = () => {
+    player.addEventListener('loadedmetadata', () => {
       if (player.videoWidth && player.videoHeight) {
         shell.style.setProperty('--video-ratio', String(player.videoWidth / player.videoHeight));
       }
-      if (duration && Number.isFinite(player.duration)) {
-        const seconds = Math.ceil(player.duration);
-        duration.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-        duration.hidden = false;
-      }
-    };
-    player.addEventListener('loadedmetadata', syncMetadata);
-    if (player.readyState >= 1) syncMetadata();
-    player.addEventListener('waiting', () => {
-      if (status && !player.paused) status.textContent = isArabic ? 'جارٍ تشغيل الفيديو…' : 'Loading video…';
     });
-    player.addEventListener('playing', clearStatus);
-    player.addEventListener('pause', clearStatus);
-    player.addEventListener('error', () => {
-      if (error) error.hidden = false;
-      play.hidden = true;
-      clearStatus();
-    });
-    if ('IntersectionObserver' in window) {
-      const observer = new IntersectionObserver(entries => {
-        if (!entries[0].isIntersecting) player.pause();
-      }, {threshold: .05});
-      observer.observe(player);
-    }
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) player.pause();
     });

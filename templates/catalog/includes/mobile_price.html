@@ -1,2 +1,0 @@
-{% load i18n %}{% get_current_language as detail_language %}
-{% if product.price is not None %}<span><b data-mobile-price>{{ product.price|floatformat:2 }}</b> {{ site_settings.currency|default:"EGP" }}</span>{% elif product.has_variant_price %}<span><span data-variant-price-prompt>{% if detail_language == 'ar' %}اختر الطول{% else %}Choose a length{% endif %}</span><span data-variant-price-reveal hidden><b data-mobile-price></b> {{ site_settings.currency|default:"EGP" }}</span></span>{% endif %}

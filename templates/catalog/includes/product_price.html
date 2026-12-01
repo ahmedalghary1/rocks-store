@@ -1,7 +1,0 @@
-{% load i18n %}{% get_current_language as detail_language %}
-{% if product.price is not None %}
-<div class="price price--hero"><strong data-product-price>{{ product.price|floatformat:2 }}</strong><span>{{ site_settings.currency|default:"EGP" }}</span>{% if product.old_price %}<del>{{ product.old_price|floatformat:2 }}</del><em>{% if detail_language == 'ar' %}وفر{% else %}Save{% endif %} {{ product.discount_percentage }}%</em>{% endif %}</div>
-{% elif product.has_variant_price %}
-<p class="product-price-prompt" data-variant-price-prompt>{% if detail_language == 'ar' %}اختر الطول لمعرفة السعر{% else %}Choose a length to see the price{% endif %}</p>
-<div class="price price--hero" data-variant-price-reveal hidden><strong data-product-price></strong><span>{{ site_settings.currency|default:"EGP" }}</span></div>
-{% endif %}

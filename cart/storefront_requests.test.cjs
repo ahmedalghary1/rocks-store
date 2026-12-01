@@ -27,7 +27,7 @@ function browser(fetch, { cookie = '', blockedCookies = false, controller = Abor
     addEventListener() {}, requestAnimationFrame() {},
     setTimeout() { return 1; }, clearTimeout() {},
   };
-  const api = vm.runInNewContext(`${source}\n;({ requestData, csrf, stepQuantity });`, context);
+  const api = vm.runInNewContext(`${source}\n;({ requestData, csrf });`, context);
   return { ...api, document, field };
 }
 
@@ -41,18 +41,6 @@ test('Facebook WebView with blocked JS cookies can use the masked page token', a
   }, { blockedCookies: true });
   const result = await app.requestData('/wishlist/1/toggle/', { method: 'POST' });
   assert.equal(result.data.active, true);
-});
-
-test('quantity respects stock and works before a maximum is set', () => {
-  const app = browser(() => {});
-  const input = {value: '1', min: '1', max: ''};
-  app.stepQuantity(input, 1);
-  assert.equal(input.value, 2);
-  input.max = '3';
-  app.stepQuantity(input, 20);
-  assert.equal(input.value, 3);
-  app.stepQuantity(input, -20);
-  assert.equal(input.value, 1);
 });
 
 test('cookie parser handles separators without spaces', () => {

@@ -46,7 +46,6 @@ def product_detail(request, slug):
     product_og_image = absolute_url(request, product.main_image.url) if product.main_image else None
     return render(request, "catalog/product_detail.html", {
         "product": product, "related_products": related, "product_og_image": product_og_image,
-        "gallery_count": len(product.images.all()) + bool(product.main_image),
         "product_json_ld": product_schema(request, product),
         "breadcrumbs_json_ld": breadcrumbs_schema(request, product.category, product),
         "product_videos": product.videos.filter(is_active=True).exclude(video="").select_related("product"),
