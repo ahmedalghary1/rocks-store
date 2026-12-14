@@ -206,7 +206,6 @@ def _insert_batch(cursor, model, batch):
 def _replace_rows(source, manifest, tables):
     counts = dict.fromkeys(manifest["schema"], 0)
     with connection.cursor() as cursor:
-        # Django's SQLite and PostgreSQL foreign keys are deferred until commit.
         # ORM deletes would also delete live images through post_delete signals.
         for model in tables.values():
             cursor.execute(f"DELETE FROM {connection.ops.quote_name(model._meta.db_table)}")
@@ -237,13 +236,23 @@ def restore_backup(source, *, require_admin=False):
     """Fully validate in private staging, then replace rows and swap media at commit."""
     root = _media_root()
     tables = _models()
-    if connection.vendor not in {"sqlite", "postgresql"}:
-        raise BackupError("الاستعادة تدعم قواعد SQLite وPostgreSQL فقط.")
+    if connection.vendor not in {"sqlite", "postgresql", "mysql"}:
+        raise BackupError("قاعدة البيانات لا تدعم الاستعادة.")
+    if connection.vendor == "mysql":
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT TABLE_NAME FROM information_schema.TABLES "
+                "WHERE TABLE_SCHEMA = DATABASE() AND ENGINE <> 'InnoDB'"
+            )
+            unsafe_tables = {name for name, in cursor.fetchall()}
+        if any(model._meta.db_table in unsafe_tables for model in tables.values()):
+            raise BackupError("يجب استخدام InnoDB لكل جداول المتجر قبل الاستعادة.")
     root.parent.mkdir(parents=True, exist_ok=True)
     # Refuse to replace a misconfigured directory containing unrelated files.
     for _ in _media_files(root):
         pass
-    with tempfile.TemporaryDirectory(dir=root.parent, prefix=".rocks-restore-") as tmp:
+    staging = settings.BACKUP_DIRECTORY or root.parent
+    with tempfile.TemporaryDirectory(dir=staging, prefix=".rocks-restore-") as tmp:
         work = Path(tmp)
         try:
             with ZipFile(source) as archive:
@@ -272,7 +281,9 @@ def _install(work, root, tables, manifest, require_admin):
     moved = installed = False
     try:
         with transaction.atomic(durable=True):
-            with (work / DATA).open("rb") as data:
+            # MySQL checks references immediately. Validate every relationship
+            # in _replace_rows before committing the complete snapshot.
+            with connection.constraint_checks_disabled(), (work / DATA).open("rb") as data:
                 _replace_rows(data, manifest, tables)
             if require_admin and not _has_admin():
                 raise BackupError("النسخة لا تحتوي على حساب مدير نظام نشط يمكن تسجيل الدخول به.")

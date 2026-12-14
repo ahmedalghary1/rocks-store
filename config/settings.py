@@ -13,7 +13,8 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+local_env = BASE_DIR / ".env.local"
+load_dotenv(local_env if local_env.is_file() else BASE_DIR / ".env")
 
 
 def env_bool(name, default=False):
@@ -104,8 +105,24 @@ if store_db_engine == "postgresql":
         "HOST": os.getenv("POSTGRES_HOST", "localhost"),
         "PORT": os.getenv("POSTGRES_PORT", "5432"),
     }
+elif store_db_engine == "mysql":
+    for key in ("MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD"):
+        if not os.getenv(key):
+            raise ImproperlyConfigured(f"{key} is required for MySQL.")
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.mysql",
+        "NAME": os.environ["MYSQL_DATABASE"],
+        "USER": os.environ["MYSQL_USER"],
+        "PASSWORD": os.environ["MYSQL_PASSWORD"],
+        "HOST": os.getenv("MYSQL_HOST", "localhost"),
+        "PORT": os.getenv("MYSQL_PORT", "3306"),
+        "OPTIONS": {
+            "charset": "utf8mb4",
+            "init_command": "SET SESSION sql_mode='STRICT_TRANS_TABLES', default_storage_engine=InnoDB",
+        },
+    }
 elif store_db_engine != "sqlite":
-    raise ImproperlyConfigured("STORE_DB_ENGINE must be sqlite or postgresql.")
+    raise ImproperlyConfigured("STORE_DB_ENGINE must be sqlite, postgresql or mysql.")
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
