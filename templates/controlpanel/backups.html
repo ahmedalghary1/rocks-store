@@ -1,0 +1,44 @@
+{% extends 'controlpanel/base.html' %}
+{% block content %}
+<section class="cp-page-head">
+  <div>
+    <span>بيانات المتجر الحالية</span>
+    <h2>{{ product_count }} منتج · {{ order_count }} طلب · {{ user_count }} حساب</h2>
+    <p>تضم النسخة بيانات المتجر وإعداداته والحسابات والصلاحيات وسجل الزيارات وكل الصور والفيديوهات المرفوعة.</p>
+  </div>
+</section>
+<div class="cp-backup-grid">
+  <section class="cp-card cp-form-card">
+    <header><div><span>على السيرفر الحالي</span><h2>تنزيل نسخة كاملة</h2></div><i data-lucide="download"></i></header>
+    <form class="cp-backup-form" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="download">
+      <p>احتفظ بملف ZIP في مكان خاص. الملف غير مشفّر ويحتوي على بيانات العملاء وبصمات كلمات المرور.</p>
+      <div class="cp-field">
+        <label for="download-password">كلمة مرور حسابك الحالي</label>
+        <input class="cp-input" type="password" id="download-password" name="password" autocomplete="current-password" required>
+      </div>
+      <button class="cp-primary" type="submit"><i data-lucide="download"></i>تنزيل النسخة الاحتياطية</button>
+    </form>
+  </section>
+  <section class="cp-card cp-form-card">
+    <header><div><span>على السيرفر الجديد</span><h2>استعادة المتجر من ملف</h2></div><i data-lucide="shield-check"></i></header>
+    <form class="cp-backup-form" method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="restore">
+      <div class="cp-alert cp-alert--warning"><i data-lucide="triangle-alert"></i><span>ستُستبدل كل البيانات والملفات الحالية، بما فيها حساب المدير. احفظ نسخة منها أولًا وأوقف استقبال الطلبات أثناء النقل.</span></div>
+      <div class="cp-field">
+        <label for="backup-archive">ملف ZIP موثوق من نفس إصدار المتجر</label>
+        <input class="cp-input" type="file" id="backup-archive" name="archive" accept=".zip,application/zip" required>
+      </div>
+      <div class="cp-field">
+        <label for="restore-password">كلمة مرور حسابك الحالي على هذا السيرفر</label>
+        <input class="cp-input" type="password" id="restore-password" name="password" autocomplete="current-password" required>
+      </div>
+      <label class="cp-backup-confirm"><input type="checkbox" name="confirm" value="yes" required>أوافق على الاستبدال الكامل وسأسجّل الدخول بعده بحساب المدير الموجود في النسخة.</label>
+      <button class="cp-danger-button" type="submit">استعادة النسخة واستبدال البيانات</button>
+    </form>
+  </section>
+</div>
+<p class="cp-backup-note">يتطلب النقل تثبيت نفس إصدار الموقع وتهيئة قاعدة البيانات على السيرفر الجديد. لا يشمل الملف كود الموقع أو إعدادات الخادم أو جلسات الدخول والسلال المؤقتة.</p>
+{% endblock %}

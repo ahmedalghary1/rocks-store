@@ -1,26 +1,34 @@
 import csv
+import logging
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.contrib.auth.decorators import user_passes_test
 from django.contrib.auth.models import Group, User
 from django.contrib.auth.views import LoginView
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
-from django.db import models, transaction
+from django.db import DatabaseError, models, transaction
 from django.db.models import Max, Q, Sum
 from django.db.models.deletion import ProtectedError
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
 
 from catalog.models import Product, ProductImage, SpecificationTemplate, WarrantyTemplate
 from catalog.validators import MAX_IMAGE_SIZE, validate_image_size
 from core.models import ContactMessage, VisitLog
+from core.store_backup import BackupError, restore_backup, write_backup
 from orders.models import Order
 from orders.services import restore_order_stock, send_order_notifications
 
@@ -81,6 +89,62 @@ def _panel_context(request, active=None, **extra):
         "unread_message_count": ContactMessage.objects.filter(is_read=False).count() if request.user.has_perm("core.view_contactmessage") else 0,
         **extra,
     }
+
+
+def _backup_action(request):
+    action = request.POST.get("action")
+    if action not in {"download", "restore"}:
+        raise BackupError("اختر عملية النسخ أو الاستعادة.")
+    key = f"backup-password:{request.user.pk}"
+    attempts = cache.get(key, 0)
+    if attempts >= 5:
+        raise BackupError("محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.")
+    if not request.user.check_password(request.POST.get("password", "")):
+        cache.set(key, attempts + 1, timeout=60)
+        raise BackupError("كلمة مرور حسابك الحالي غير صحيحة.")
+    cache.delete(key)
+    if action == "download":
+        output = tempfile.TemporaryFile()
+        try:
+            write_backup(output)
+            output.seek(0)
+            return FileResponse(
+                output, as_attachment=True, content_type="application/zip",
+                filename=f"rocks-store-{timezone.localtime():%Y%m%d-%H%M%S}.zip",
+            )
+        except BaseException:
+            output.close()
+            raise
+
+    archive = request.FILES.get("archive")
+    if not archive or request.POST.get("confirm") != "yes":
+        raise BackupError("اختر ملف النسخة وأكّد استبدال البيانات والملفات الحالية.")
+    restore_backup(archive, require_admin=True)
+    logout(request)
+    messages.success(request, "تمت استعادة المتجر. سجّل الدخول بحساب مدير النظام الموجود في النسخة.")
+    return redirect("controlpanel:login")
+
+
+@never_cache
+@staff_required
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("password")
+def backups(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    if request.method == "POST":
+        try:
+            return _backup_action(request)
+        except BackupError as exc:
+            messages.error(request, str(exc))
+        except (OSError, DatabaseError):
+            logging.getLogger(__name__).exception("Store backup operation failed")
+            messages.error(request, "تعذّر إتمام العملية. تحقق من مساحة الخادم وصلاحيات مجلد الوسائط وقاعدة البيانات.")
+    return render(request, "controlpanel/backups.html", _panel_context(
+        request, active="backups", page_title="النسخ الاحتياطي والاستعادة",
+        product_count=Product.objects.count(), order_count=Order.objects.count(),
+        user_count=User.objects.count(),
+    ))
 
 
 def _field_label(model, name):

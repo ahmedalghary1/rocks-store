@@ -30,3 +30,10 @@
 .cp-product-picker-list input[type="checkbox"]{width:20px;height:20px;min-height:20px;flex:0 0 20px;margin:0;accent-color:var(--cp-green-dark);cursor:pointer}
 .cp-product-picker-list [hidden]{display:none}.cp-form-card>header p{margin:4px 0 0;color:var(--cp-muted);font-size:.65rem}
 .cp-body small,.cp-login-body small{font-family:"IBM Plex Sans Arabic","Cairo",sans-serif;font-weight:500}
+.cp-backup-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:20px}
+.cp-backup-form{display:grid;grid-template-columns:minmax(0,1fr);padding:22px;gap:18px;font-size:.8rem;line-height:1.9}
+.cp-backup-form p{margin:0;color:var(--cp-muted)}
+.cp-backup-form .cp-alert svg,.cp-backup-confirm input{flex:none}
+.cp-backup-confirm{display:flex;align-items:baseline;gap:9px;cursor:pointer}
+.cp-backup-note{margin:20px 0;color:var(--cp-muted);font-size:.75rem;line-height:1.9}
+@media(max-width:1000px){.cp-backup-grid{grid-template-columns:1fr}}

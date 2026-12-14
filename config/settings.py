@@ -92,6 +92,20 @@ DATABASES = {"default": {
     "OPTIONS": {"timeout": int(os.getenv("SQLITE_TIMEOUT", "30"))},
     "CONN_MAX_AGE": 0,
 }}
+store_db_engine = os.getenv("STORE_DB_ENGINE", "sqlite").strip().lower()
+if store_db_engine == "postgresql":
+    if not os.getenv("POSTGRES_DB"):
+        raise ImproperlyConfigured("POSTGRES_DB is required for PostgreSQL.")
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ["POSTGRES_DB"],
+        "USER": os.getenv("POSTGRES_USER", ""),
+        "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
+        "HOST": os.getenv("POSTGRES_HOST", "localhost"),
+        "PORT": os.getenv("POSTGRES_PORT", "5432"),
+    }
+elif store_db_engine != "sqlite":
+    raise ImproperlyConfigured("STORE_DB_ENGINE must be sqlite or postgresql.")
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
@@ -179,6 +193,7 @@ CACHES = {
 }
 TRUST_PROXY_HEADERS = env_bool("TRUST_PROXY_HEADERS", False)
 BACKUP_DIRECTORY = os.getenv("BACKUP_DIRECTORY", "").strip()
+STORE_BACKUP_MAX_BYTES = int(os.getenv("STORE_BACKUP_MAX_BYTES", str(8 * 1024**3)))
 LEGAL_CONTENT_APPROVED = env_bool("LEGAL_CONTENT_APPROVED", False)
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")

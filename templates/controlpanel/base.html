@@ -26,6 +26,10 @@
           <a class="{% if active_resource == entry.key %}active{% endif %}" href="{{ entry.url|default:'#' }}"><i data-lucide="{{ entry.icon }}"></i><span>{{ entry.label }}</span>{% if entry.key == 'messages' and unread_message_count %}<b>{{ unread_message_count }}</b>{% endif %}</a>
         {% endfor %}
       {% endfor %}
+      {% if request.user.is_superuser %}
+        <p>إدارة النظام</p>
+        <a class="{% if active_resource == 'backups' %}active{% endif %}" href="{% url 'controlpanel:backups' %}"><i data-lucide="shield-check"></i><span>النسخ الاحتياطي والاستعادة</span></a>
+      {% endif %}
     </nav>
     <div class="cp-sidebar__footer">
       <div class="cp-user"><span>{{ request.user.username|slice:":1"|upper }}</span><div><strong>{{ request.user.get_full_name|default:request.user.username }}</strong><small>{% if request.user.is_superuser %}مدير النظام{% else %}موظف إدارة{% endif %}</small></div></div>
