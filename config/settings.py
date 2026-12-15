@@ -141,7 +141,9 @@ LANGUAGE_COOKIE_SECURE = not DEBUG
 TIME_ZONE = "Africa/Cairo"
 USE_I18N = True
 USE_TZ = True
-STATIC_URL = "/static/"
+script_path = os.getenv("FORCE_SCRIPT_NAME", "").strip().strip("/")
+FORCE_SCRIPT_NAME = f"/{script_path}" if script_path else None
+STATIC_URL = f"{FORCE_SCRIPT_NAME or ''}/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 # PythonAnywhere serves STATIC_ROOT directly through its /static/ mapping.
@@ -159,7 +161,8 @@ WHITENOISE_MAX_AGE = 31536000
 # A stale manifest must not turn every dynamic page into a 500 response during
 # a PythonAnywhere deployment. Keep originals so WhiteNoise can fall back to
 # the unhashed URL until collectstatic has rebuilt the manifest.
-WHITENOISE_MANIFEST_STRICT = False
+# Let config.storage catch missing entries instead of inventing a hashed URL.
+WHITENOISE_MANIFEST_STRICT = True
 WHITENOISE_KEEP_ONLY_HASHED_FILES = False
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", BASE_DIR / "media"))
