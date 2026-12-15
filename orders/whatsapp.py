@@ -42,6 +42,8 @@ def normalize_phone(raw):
 
 def queue_admin_messages(order):
     if not ready():
+        if settings.WHATSAPP_ENABLED:
+            logger.warning("WhatsApp configuration incomplete for order %s", order.pk)
         return
     recipients = WhatsAppRecipient.objects.all()
     jobs = [WhatsAppDelivery(order=order, recipient=admin) for admin in recipients]
@@ -50,7 +52,18 @@ def queue_admin_messages(order):
         return
     WhatsAppDelivery.objects.bulk_create(jobs)
     order_id = order.pk
-    transaction.on_commit(lambda: _worker.submit(_dispatch_order, order_id), robust=True)
+    transaction.on_commit(lambda: _start_dispatch(order_id), robust=True)
+
+
+def _start_dispatch(order_id):
+    logger.info("WhatsApp dispatch requested for order %s", order_id)
+    try:
+        _worker.submit(_dispatch_order, order_id)
+    except RuntimeError:
+        # Shared hosts may refuse new threads. Use the request connection after
+        # commit, leaving pending rows available to cron if the process exits.
+        logger.warning("WhatsApp worker unavailable for order %s, sending inline", order_id)
+        process_queue(order_id=order_id)
 
 
 def _dispatch_order(order_id):
@@ -110,11 +123,13 @@ def send(phone, text):
         api.close()
 
 
-def process_queue(limit=30, *, delivery_id=None, order_id=None):
+def process_queue(limit=30, *, delivery_id=None, order_id=None, orders_only=False):
     if not ready():
         return 0
     now = timezone.now()
     jobs = WhatsAppDelivery.objects.all()
+    if orders_only:
+        jobs = jobs.filter(order_id__isnull=False)
     if delivery_id is not None:
         jobs = jobs.filter(pk=delivery_id)
     elif order_id is not None:
@@ -138,5 +153,8 @@ def process_queue(limit=30, *, delivery_id=None, order_id=None):
             status=status, last_error=error, attempts=attempt,
             next_attempt=timezone.now()+timedelta(minutes=2 ** min(attempt-1, 4)),
         )
+        if job.order_id:
+            logger.info("WhatsApp order %s delivery %s attempt %s: %s %s",
+                        job.order_id, pk, attempt, status, error)
         accepted += status == "accepted"
     return accepted

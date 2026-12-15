@@ -10,7 +10,8 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Order, WhatsAppDelivery, WhatsAppRecipient
+from catalog.models import Category, Product
+from .models import Order, ShippingZone, WhatsAppDelivery, WhatsAppRecipient
 from .whatsapp import _worker, process_queue, queue_admin_messages
 
 
@@ -20,6 +21,34 @@ class AutomaticDispatchTests(TransactionTestCase):
         self.order = Order.objects.create(order_number="ROCKS-2", phone="01012345678",
             second_phone="01211111111", subtotal=50, total=50)
         self.recipient = WhatsAppRecipient.objects.create(name="Admin", phone="201111111111")
+
+    @patch("orders.whatsapp.HTTPSConnection")
+    def test_web_checkout_matching_admin_reaches_evolution_once(self, https):
+        ShippingZone.objects.get_or_create(name="Cairo", defaults={"shipping_cost": 20})
+        product = Product.objects.create(name="Cable", slug="test-cable", sku="C-1",
+            category=Category.objects.create(name="Cables", slug="test-cables"),
+            price=50, stock_quantity=2)
+        response = https.return_value.getresponse.return_value
+        response.status = 201
+        response.read.return_value = b'{"key":{"id":"test-only"}}'
+        self.client.post(reverse("cart:add", args=[product.pk]), {"quantity": 1})
+        self.client.get(reverse("orders:checkout"))
+        checkout = self.client.post(reverse("orders:checkout"), {
+            "checkout_token": self.client.session["checkout_token"],
+            "customer_name": "Admin Test", "phone": "01111111111",
+            "governorate": "Cairo", "city": "Cairo", "address": "Test Street",
+        })
+        self.assertEqual(checkout.status_code, 302)
+        _worker.submit(lambda: None).result(timeout=10)
+        job = WhatsAppDelivery.objects.get()
+        self.assertEqual(job.status, "accepted")
+        self.assertEqual(job.order.phone, "01111111111")
+        self.assertEqual(process_queue(), 0)
+        https.return_value.request.assert_called_once()
+        method, path, body, headers = https.return_value.request.call_args.args
+        self.assertEqual((method, path), ("POST", "/message/sendText/rocks"))
+        self.assertEqual(json.loads(body)["number"], self.recipient.phone)
+        self.assertIn(job.order.order_number, json.loads(body)["text"])
 
     @patch("orders.whatsapp.send", return_value=("accepted", ""))
     def test_real_worker_after_commit_only_for_new_order(self, send):
@@ -53,11 +82,15 @@ class AutomaticDispatchTests(TransactionTestCase):
         self.assertFalse(WhatsAppDelivery.objects.exists())
 
     @patch("orders.whatsapp._worker.submit", side_effect=RuntimeError("worker unavailable"))
-    def test_failed_launch_leaves_pending_message_for_cron(self, submit):
-        with self.assertLogs("django.db.backends.base", level="ERROR"):
+    @patch("orders.whatsapp.send", return_value=("accepted", ""))
+    def test_failed_launch_dispatches_inline_after_commit(self, send, submit):
+        with self.assertLogs("orders.whatsapp", level="WARNING"):
             with transaction.atomic():
                 queue_admin_messages(self.order)
-        self.assertEqual(WhatsAppDelivery.objects.get().status, "pending")
+                send.assert_not_called()
+        send.assert_called_once()
+        self.assertEqual(WhatsAppDelivery.objects.get().status, "accepted")
+        self.assertEqual(process_queue(), 0)
 
 
 @override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="dummy", EVOLUTION_INSTANCE="روكس")
@@ -100,6 +133,17 @@ class AdminAlertsTests(TestCase):
         self.assertEqual(process_queue(), 0)
         send.assert_called_once()
         self.assertEqual(send.call_args.args[0], self.recipient.phone)
+
+    @patch("orders.whatsapp.send", return_value=("accepted", ""))
+    def test_cron_ignores_stale_test_and_dispatches_pending_order_once(self, send):
+        stale = WhatsAppDelivery.objects.create(recipient=self.recipient)
+        queue_admin_messages(self.order)
+        for _ in range(2):
+            call_command("send_whatsapp_orders", "--orders-only", stdout=StringIO())
+        send.assert_called_once()
+        self.assertIn(self.order.order_number, send.call_args.args[1])
+        stale.refresh_from_db()
+        self.assertEqual(stale.status, "pending")
 
     @override_settings(WHATSAPP_ENABLED=False)
     def test_disabled(self):
