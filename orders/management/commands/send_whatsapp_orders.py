@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from orders.models import Order, WhatsAppDelivery, WhatsAppRecipient
-from orders.whatsapp import customer_numbers, process_queue, ready
+from orders.whatsapp import process_queue, ready
 
 
 class Command(BaseCommand):
@@ -12,10 +12,9 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         if options["status"]:
-            phones = set(WhatsAppRecipient.objects.values_list("phone", flat=True))
-            self.stdout.write(f"Configured: {ready()} | Admin numbers: {len(phones)}")
+            eligible = WhatsAppRecipient.objects.count()
+            self.stdout.write(f"Configured: {ready()} | Admin numbers: {eligible}")
             for order in Order.objects.order_by("-pk")[:5]:
-                eligible = len(phones - customer_numbers(order))
                 deliveries = WhatsAppDelivery.objects.filter(order=order).values_list("status", "last_error")
                 states = ", ".join(f"{state} {error}".strip() for state, error in deliveries)
                 self.stdout.write(f"{order.order_number} | Eligible now: {eligible} | {states or 'no messages'}")

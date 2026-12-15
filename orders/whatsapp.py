@@ -40,14 +40,10 @@ def normalize_phone(raw):
     return number if international and re.fullmatch(r"[1-9]\d{7,14}", number) else ""
 
 
-def customer_numbers(order):
-    return {normalize_phone(order.phone), normalize_phone(order.second_phone)}
-
-
 def queue_admin_messages(order):
     if not ready():
         return
-    recipients = WhatsAppRecipient.objects.exclude(phone__in=customer_numbers(order))
+    recipients = WhatsAppRecipient.objects.all()
     jobs = [WhatsAppDelivery(order=order, recipient=admin) for admin in recipients]
     if not jobs:
         logger.info("No eligible WhatsApp recipients for order %s", order.pk)
@@ -134,11 +130,7 @@ def process_queue(limit=30, *, delivery_id=None, order_id=None):
         job = jobs.select_related("recipient", "order").filter(pk=pk, status="sending").first()
         if not job:
             continue
-        phone = job.recipient.phone
-        if job.order and phone in customer_numbers(job.order):
-            job.delete()
-            continue
-        status, error = send(phone, message(job.order))
+        status, error = send(job.recipient.phone, message(job.order))
         attempt = job.attempts + 1
         if status == "pending" and attempt >= 5:
             status = "failed"

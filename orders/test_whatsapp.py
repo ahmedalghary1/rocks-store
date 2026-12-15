@@ -30,17 +30,17 @@ class AutomaticDispatchTests(TransactionTestCase):
             queue_admin_messages(self.order)
             send.assert_not_called()
         _worker.submit(lambda: None).result(timeout=10)
-        self.assertEqual(send.call_count, 2)
-        self.assertEqual({c.args[0] for c in send.call_args_list}, {"201111111111", "201555555555"})
+        self.assertCountEqual([c.args[0] for c in send.call_args_list],
+                              ["201111111111", "201012345678", "201211111111", "201555555555"])
         self.assertTrue(all("ROCKS-2" in c.args[1] for c in send.call_args_list))
-        self.assertEqual(WhatsAppDelivery.objects.filter(status="accepted").count(), 2)
+        self.assertEqual(WhatsAppDelivery.objects.filter(status="accepted").count(), 4)
         old.refresh_from_db()
         self.assertEqual(old.status, "pending")
         output = StringIO()
         call_command("send_whatsapp_orders", "--status", stdout=output)
-        self.assertIn("Eligible now: 2", output.getvalue())
+        self.assertIn("Eligible now: 4", output.getvalue())
         self.assertNotIn(self.recipient.phone, output.getvalue())
-        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_count, 4)
         old.delete()
         self.assertEqual(process_queue(), 0)
 
@@ -73,8 +73,7 @@ class AdminAlertsTests(TestCase):
 
     @patch("orders.whatsapp.HTTPSConnection")
     def test_admin_only_and_no_duplicate(self, https):
-        for phone in ("201012345678", "201211111111", "201555555555"):
-            WhatsAppRecipient.objects.create(name="Staff", phone=phone)
+        WhatsAppRecipient.objects.create(name="Staff", phone="201555555555")
         queue_admin_messages(self.order)
         https.assert_not_called()
         response = https.return_value.getresponse.return_value
@@ -91,6 +90,16 @@ class AdminAlertsTests(TestCase):
         for part in ("كابل", "شارع النيل", "50.00", "ROCKS-1", "/dashboard/orders/"):
             self.assertIn(part, json.loads(body)["text"])
         self.assertContains(self.client.get(self.url), "ROCKS-1")
+
+    @patch("orders.whatsapp.send", return_value=("accepted", ""))
+    def test_only_admin_is_also_the_customer(self, send):
+        self.recipient.phone = "201012345678"
+        self.recipient.save()
+        queue_admin_messages(self.order)
+        self.assertEqual(process_queue(), 1)
+        self.assertEqual(process_queue(), 0)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], self.recipient.phone)
 
     @override_settings(WHATSAPP_ENABLED=False)
     def test_disabled(self):
