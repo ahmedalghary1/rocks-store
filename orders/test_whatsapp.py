@@ -52,6 +52,7 @@ class AutomaticDispatchTests(TransactionTestCase):
         self.assertEqual(json.loads(body)["number"], self.recipient.phone)
         self.assertIn(job.order.order_number, json.loads(body)["text"])
 
+    @patch("orders.whatsapp._session_check", new=lambda *_: None)
     @patch("orders.whatsapp.send", return_value=("accepted", ""))
     def test_real_worker_after_commit_only_for_new_order(self, send):
         old = WhatsAppDelivery.objects.create(recipient=self.recipient)
@@ -84,6 +85,7 @@ class AutomaticDispatchTests(TransactionTestCase):
         self.assertFalse(WhatsAppDelivery.objects.exists())
 
     @patch("orders.whatsapp._worker.submit", side_effect=RuntimeError("worker unavailable"))
+    @patch("orders.whatsapp._session_check", new=lambda *_: None)
     @patch("orders.whatsapp.send", return_value=("accepted", ""))
     def test_failed_launch_dispatches_inline_after_commit(self, send, submit):
         with self.assertLogs("orders.whatsapp", level="WARNING"):
@@ -127,6 +129,7 @@ class AdminAlertsTests(TestCase):
             self.assertIn(part, json.loads(body)["text"])
         self.assertContains(self.client.get(self.url), "ROCKS-1")
 
+    @patch("orders.whatsapp._session_check", new=lambda *_: None)
     @patch("orders.whatsapp.send", return_value=("accepted", ""))
     def test_only_admin_is_also_the_customer(self, send):
         self.recipient.phone = "201012345678"
@@ -137,6 +140,7 @@ class AdminAlertsTests(TestCase):
         send.assert_called_once()
         self.assertEqual(send.call_args.args[0], self.recipient.phone)
 
+    @patch("orders.whatsapp._session_check", new=lambda *_: None)
     @patch("orders.whatsapp.send", return_value=("accepted", ""))
     def test_cron_ignores_stale_test_and_dispatches_pending_order_once(self, send):
         stale = WhatsAppDelivery.objects.create(recipient=self.recipient)
@@ -153,6 +157,7 @@ class AdminAlertsTests(TestCase):
         queue_admin_messages(self.order)
         self.assertFalse(WhatsAppDelivery.objects.exists())
 
+    @patch("orders.whatsapp._session_check", new=lambda *_: None)
     @patch("orders.whatsapp.send", return_value=("accepted", ""))
     def test_manage(self, send):
         for phone in ("01022222222", "+20 1022222222"):
@@ -171,6 +176,7 @@ class AdminAlertsTests(TestCase):
         self.assertEqual(self.client.post(self.url, {"action":"add","name":"x","phone":"01022222221"}).status_code, 403)
         self.assertEqual(WhatsAppRecipient.objects.count(), 1)
 
+    @patch("orders.whatsapp._session_check", new=lambda *_: None)
     @patch("orders.whatsapp.send", side_effect=[("failed", "HTTP 401"), ("accepted", "")])
     def test_retry_only_selected_and_never_replay_accepted(self, send):
         response = self.client.post(self.url, {"action":"test", "id":self.recipient.pk}, follow=True)
@@ -232,3 +238,29 @@ class AdminAlertsTests(TestCase):
         process_queue()
         job.refresh_from_db()
         self.assertEqual((job.status, job.attempts), ("unknown", 2))
+
+    @patch("orders.whatsapp.send", return_value=("accepted", ""))
+    def test_cron_can_finish_during_stalled_check_without_duplicate(self, send):
+        queue_admin_messages(self.order)
+
+        def stalled_check(*args):
+            with patch("orders.whatsapp._session_check", return_value=None):
+                self.assertEqual(process_queue(orders_only=True), 1)
+            return None
+
+        with patch("orders.whatsapp._session_check", side_effect=stalled_check):
+            self.assertEqual(process_queue(order_id=self.order.pk), 0)
+        send.assert_called_once()
+        self.assertEqual(WhatsAppDelivery.objects.get().status, "accepted")
+
+    @patch("orders.whatsapp.time.sleep")
+    @patch("orders.whatsapp.HTTPSConnection")
+    def test_readiness_timeouts_retry_get_and_are_due_next_cron(self, https, sleep):
+        queue_admin_messages(self.order)
+        https.return_value.request.side_effect = TimeoutError
+        self.assertEqual(process_queue(), 0)
+        job = WhatsAppDelivery.objects.get()
+        self.assertEqual(job.status, "pending")
+        self.assertLessEqual((job.next_attempt - timezone.now()).total_seconds(), 3)
+        self.assertEqual(job.last_error, "connectionState TimeoutError")
+        self.assertEqual([c.args[0] for c in https.return_value.request.call_args_list], ["GET"] * 3)

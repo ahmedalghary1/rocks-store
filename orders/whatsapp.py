@@ -128,7 +128,7 @@ def _error_summary(response):
 def _session_check(api, instance):
     # A newly started Evolution process can answer HTTP before loading Baileys.
     # Only poll the read-only endpoint. Never repeat an ambiguous POST.
-    for delay in (0, 2, 4):
+    for delay in (0, 1, 3):
         if delay:
             time.sleep(delay)
         try:
@@ -139,8 +139,11 @@ def _session_check(api, instance):
                 status = "failed" if response.status in (401, 403) else "pending"
                 return status, f"connectionState HTTP {response.status}"
             data = json.loads(response.read(16384))
-        except (OSError, HTTPException, ValueError):
-            return "pending", "تعذر فحص اتصال واتساب قبل الإرسال"
+        except (OSError, HTTPException, ValueError) as exc:
+            api.close()
+            if delay == 3:
+                return "pending", f"connectionState {type(exc).__name__}"
+            continue
         info = data.get("instance") if isinstance(data, dict) else None
         state = info.get("state") if isinstance(info, dict) else None
         if state == "open" and info.get("instanceName") == settings.EVOLUTION_INSTANCE:
@@ -148,16 +151,15 @@ def _session_check(api, instance):
     return "pending", "جلسة واتساب غير جاهزة" if state else "جلسة واتساب غير محمّلة"
 
 
-def send(phone, text):
+def send(phone, text, *, api):
     # Fixed HTTPS origin. Never follow redirects with the instance token.
-    api = HTTPSConnection("wa.rocks-ev.com", timeout=12)
     instance = quote(settings.EVOLUTION_INSTANCE, safe="")
     path = "/message/sendText/" + instance
     body = json.dumps({"number": phone, "text": text, "linkPreview": False}, ensure_ascii=False).encode("utf-8")
     try:
-        unavailable = _session_check(api, instance)
-        if unavailable:
-            return unavailable
+        api.timeout = 12
+        if api.sock is not None:
+            api.sock.settimeout(api.timeout)
         api.request("POST", path, body, {"Content-Type": "application/json", "apikey": settings.EVOLUTION_API_KEY})
         response = api.getresponse()
         if 200 <= response.status < 300:
@@ -171,6 +173,20 @@ def send(phone, text):
         return "pending", "تعذّر الاتصال بالخدمة"
     except (OSError, HTTPException, ValueError):
         return "unknown", "تعذّر التأكد من قبول الرسالة"
+
+
+def _try_delivery(job, due):
+    # Checking readiness is read-only. A suspended Passenger worker must not
+    # prevent cron from claiming the delivery while it is still checking.
+    api = HTTPSConnection("wa.rocks-ev.com", timeout=4)
+    try:
+        unavailable = _session_check(api, quote(settings.EVOLUTION_INSTANCE, safe=""))
+        if unavailable:
+            return unavailable, False
+        text = message(job.order)
+        if not due.update(status="sending", next_attempt=timezone.now() + timedelta(minutes=5)):
+            return None
+        return send(job.recipient.phone, text, api=api), True
     finally:
         api.close()
 
@@ -191,22 +207,28 @@ def process_queue(limit=30, *, delivery_id=None, order_id=None, orders_only=Fals
         jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
     due = jobs.filter(status="pending", next_attempt__lte=now).order_by("pk")
     accepted = 0
-    for pk in list(due.values_list("pk", flat=True)[:limit]):
-        if not due.filter(pk=pk).update(status="sending", next_attempt=timezone.now()+timedelta(minutes=5)):
+    for job in due.select_related("recipient", "order")[:limit]:
+        pk = job.pk
+        claim = due.filter(pk=pk, attempts=job.attempts)
+        result = _try_delivery(job, claim)
+        if result is None:
             continue
-        job = jobs.select_related("recipient", "order").filter(pk=pk, status="sending").first()
-        if not job:
-            continue
-        status, error = send(job.recipient.phone, message(job.order))
+        (status, error), claimed = result
         attempt = job.attempts + 1
         if status == "pending" and attempt >= 5:
             status = "failed"
-        jobs.filter(pk=pk, status="sending").update(
+        target = jobs.filter(pk=pk, status="sending", attempts=job.attempts) if claimed else claim
+        finished = timezone.now()
+        wait = timedelta(minutes=2 ** min(attempt-1, 4))
+        if not claimed and status == "pending" and error != "connectionState HTTP 429":
+            wait = timedelta(seconds=3)
+        if not target.update(
             status=status, last_error=error, attempts=attempt,
-            next_attempt=timezone.now()+timedelta(minutes=2 ** min(attempt-1, 4)),
-        )
+            next_attempt=finished+wait,
+        ):
+            continue
         if job.order_id:
-            logger.info("WhatsApp order %s delivery %s attempt %s: %s %s",
-                        job.order_id, pk, attempt, status, error)
+            logger.info("WhatsApp order %s delivery %s attempt %s: %s %s elapsed=%.1fs",
+                        job.order_id, pk, attempt, status, error, (finished-job.created_at).total_seconds())
         accepted += status == "accepted"
     return accepted
