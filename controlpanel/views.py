@@ -1,4 +1,5 @@
 import csv
+import errno
 import logging
 import tempfile
 from datetime import datetime, timedelta
@@ -137,9 +138,20 @@ def backups(request):
             return _backup_action(request)
         except BackupError as exc:
             messages.error(request, str(exc))
-        except (OSError, DatabaseError):
+        except OSError as exc:
             logging.getLogger(__name__).exception("Store backup operation failed")
-            messages.error(request, "تعذّر إتمام العملية. تحقق من مساحة الخادم وصلاحيات مجلد الوسائط وقاعدة البيانات.")
+            if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", -1)):
+                reason = "المساحة المتاحة أو حصة التخزين على الخادم غير كافية."
+            elif exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+                reason = "تحقق من صلاحيات الكتابة في مجلد النسخ الاحتياطية والمجلد الأب للوسائط ومجلد الملفات المؤقتة."
+            elif exc.errno == errno.EXDEV:
+                reason = "يجب أن يكون مجلدا النسخ الاحتياطية والوسائط على نفس نظام الملفات."
+            else:
+                reason = f"تعذّرت عملية الملفات. راجع سجل الخادم (errno {exc.errno})."
+            messages.error(request, reason)
+        except DatabaseError:
+            logging.getLogger(__name__).exception("Store backup operation failed")
+            messages.error(request, "تعذّر الوصول إلى قاعدة البيانات أثناء العملية. راجع سجل الخادم.")
     return render(request, "controlpanel/backups.html", _panel_context(
         request, active="backups", page_title="النسخ الاحتياطي والاستعادة",
         product_count=Product.objects.count(), order_count=Order.objects.count(),

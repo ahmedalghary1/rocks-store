@@ -155,6 +155,17 @@ class StoreBackupTests(TestCase):
         with self.assertRaises(BackupError):
             restore_backup(io.BytesIO(b"bad archive"))
 
+    def test_restore_creates_missing_backup_directory(self):
+        staging = self.folder / "rocks-backups"
+        photo = self.media / "product.webp"
+        photo.write_bytes(b"original")
+        snapshot = self.snapshot()
+        photo.unlink()
+        with override_settings(BACKUP_DIRECTORY=str(staging)):
+            restore_backup(io.BytesIO(snapshot), require_admin=True)
+        self.assertEqual(photo.read_bytes(), b"original")
+        self.assertEqual(list(staging.iterdir()), [])
+
     def test_filesystem_failure_rolls_back_database_and_files(self):
         archive = self.snapshot()
         User.objects.filter(pk=self.admin.pk).update(first_name="Keep")

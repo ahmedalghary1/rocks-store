@@ -251,7 +251,8 @@ def restore_backup(source, *, require_admin=False):
     # Refuse to replace a misconfigured directory containing unrelated files.
     for _ in _media_files(root):
         pass
-    staging = settings.BACKUP_DIRECTORY or root.parent
+    staging = Path(settings.BACKUP_DIRECTORY or root.parent)
+    staging.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=staging, prefix=".rocks-restore-") as tmp:
         work = Path(tmp)
         try:
