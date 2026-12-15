@@ -7,7 +7,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from catalog.models import Category, Product, ProductVariant
-from .models import Coupon, Order, OrderNotification, ShippingZone
+from .models import Coupon, Order, OrderNotification, ShippingZone, WhatsAppRecipient, WhatsAppDelivery
 from .services import restore_order_stock, send_order_notifications
 
 
@@ -22,7 +22,9 @@ class CheckoutTests(TestCase):
         payload.update(overrides)
         return payload
 
+    @override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="test")
     def test_checkout_creates_snapshot_and_decrements_stock(self):
+        admin = WhatsAppRecipient.objects.create(name="Manager", phone="201111111111")
         self.client.post(reverse("cart:add", args=[self.product.id]), {"quantity": 1})
         update_response = self.client.post(
             reverse("cart:update", args=[str(self.product.id)]),
@@ -51,6 +53,7 @@ class CheckoutTests(TestCase):
         self.assertIn(str(order.public_token), response.url)
         self.assertEqual(order.payment_method, "cod")
         self.assertEqual(order.notification.status, "pending")
+        self.assertEqual(WhatsAppDelivery.objects.get(order=order).recipient, admin)
 
     def test_arabic_checkout_preserves_technical_values_and_accepts_arabic_details(self):
         self.client.cookies["rocks_language"] = "ar"

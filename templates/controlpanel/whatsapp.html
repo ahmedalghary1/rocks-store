@@ -1,0 +1,49 @@
+{% extends 'controlpanel/base.html' %}
+{% block content %}
+<section class="cp-page-head">
+  <div><span>ROCKS EV</span><h2>تنبيهات الطلبات على واتساب</h2>
+    <p>كل رقم مسجّل يستقبل تفاصيل الطلبات الجديدة وبيانات الشحن. نستبعد رقمي العميل الأساسي والبديل من تنبيه طلبه.</p>
+  </div>
+</section>
+{% if not configured %}
+<div class="cp-alert cp-alert--warning">الإرسال متوقف. راجع إعدادات واتساب ومفتاح Evolution على الخادم.</div>
+{% endif %}
+<div class="cp-backup-grid">
+  <section class="cp-card cp-form-card">
+    <header><div><span>للمسؤولين فقط</span><h2>إضافة مستلم</h2></div></header>
+    <form class="cp-backup-form" method="post">
+      {% csrf_token %}
+      <div class="cp-field"><label for="wa-name">اسم المسؤول</label><input class="cp-input" id="wa-name" name="name" maxlength="80" required></div>
+      <div class="cp-field"><label for="wa-phone">رقم واتساب</label><input class="cp-input" id="wa-phone" name="phone" dir="ltr" type="tel" placeholder="01012345678" maxlength="25" required></div>
+      <button class="cp-primary" name="action" value="add">إضافة الرقم</button>
+    </form>
+  </section>
+  <section class="cp-card cp-form-card">
+    <header><div><span>المستلمون</span><h2>أرقام الإدارة ({{ recipients|length }})</h2></div></header>
+    {% for admin in recipients %}
+    <form method="post" class="cp-backup-form">{% csrf_token %}
+      <input type="hidden" name="id" value="{{ admin.pk }}">
+      <strong>{{ admin.name }} · <bdi dir="ltr">+{{ admin.phone }}</bdi></strong>
+      <div><button name="action" value="test" class="cp-secondary" {% if not configured %}disabled{% endif %}>رسالة اختبار</button>
+      <details><summary>حذف الرقم</summary><p>سيُحذف سجل هذا الرقم وتُلغى رسائله المعلّقة.</p>
+        <button class="cp-danger-button" name="action" value="remove">تأكيد الحذف</button></details></div>
+    </form>
+    {% empty %}<p>أضف أول رقم لاستقبال التنبيهات.</p>{% endfor %}
+  </section>
+</div>
+<section class="cp-card">
+  <header><div><span>آخر 50 رسالة</span><h2>سجل الإرسال</h2></div></header>
+  <p>قبول Evolution للرسالة لا يؤكد وصولها للموبايل. حدّث الصفحة بعد تشغيل مهمة الإرسال لمتابعة الحالة.</p>
+  <div class="cp-table-wrap"><table>
+    <thead><tr><th>الوقت</th><th>الطلب</th><th>المستلم</th><th>الحالة</th><th>المحاولات</th><th>الإجراء</th></tr></thead>
+    <tbody>{% for job in deliveries %}
+      <tr><td>{{ job.created_at|date:"d/m H:i" }}</td><td>{% if job.order_id %}<a href="{% url 'controlpanel:edit' 'orders' job.order_id %}">{{ job.order.order_number }}</a>{% else %}اختبار{% endif %}</td>
+      <td>{{ job.recipient.name }} · {{ job.recipient.phone|slice:"-4:" }}</td>
+      <td>{{ job.get_status_display }} <small>{{ job.last_error }}</small></td><td>{{ job.attempts }}</td>
+      <td>{% if job.status == 'failed' or job.status == 'unknown' %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ job.pk }}"><button class="cp-secondary" name="action" value="retry">إعادة الإرسال</button></form>
+      {% endif %}</td></tr>
+    {% empty %}<tr><td colspan="6">لا توجد رسائل حتى الآن.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

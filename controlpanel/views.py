@@ -30,7 +30,8 @@ from catalog.models import Product, ProductImage, SpecificationTemplate, Warrant
 from catalog.validators import MAX_IMAGE_SIZE, validate_image_size
 from core.models import ContactMessage, VisitLog
 from core.store_backup import BackupError, restore_backup, write_backup
-from orders.models import Order
+from orders.models import Order, WhatsAppDelivery, WhatsAppRecipient
+from orders.whatsapp import normalize_phone, ready
 from orders.services import restore_order_stock, send_order_notifications
 
 from .forms import StaffAuthenticationForm, form_for, product_length_formset
@@ -90,6 +91,51 @@ def _panel_context(request, active=None, **extra):
         "unread_message_count": ContactMessage.objects.filter(is_read=False).count() if request.user.has_perm("core.view_contactmessage") else 0,
         **extra,
     }
+
+
+@never_cache
+@staff_required
+@require_http_methods(["GET", "POST"])
+def whatsapp(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    if request.method == "POST":
+        action = request.POST.get("action")
+        pk = request.POST.get("id", "")
+        if action == "add":
+            name = request.POST.get("name", "").strip()
+            raw = request.POST.get("phone", "").strip()
+            number = normalize_phone(raw)
+            if not name or len(name) > 80 or not number:
+                messages.error(request, "أدخل اسمًا ورقم موبايل مصريًا أو رقمًا دوليًا يبدأ بعلامة +.")
+            elif WhatsAppRecipient.objects.get_or_create(phone=number, defaults={"name": name})[1]:
+                messages.success(request, "اتضاف الرقم لاستقبال تنبيهات الطلبات الجديدة.")
+            else:
+                messages.error(request, "الرقم مسجّل بالفعل.")
+        elif not pk.isascii() or not pk.isdigit() or len(pk) > 18:
+            raise Http404
+        elif action == "remove":
+            get_object_or_404(WhatsAppRecipient, pk=pk).delete()
+            messages.success(request, "تم حذف الرقم وسجلّه وإلغاء رسائله المعلّقة.")
+        elif not ready():
+            messages.error(request, "فعّل إعدادات واتساب على الخادم أولًا.")
+        elif action == "test":
+            admin = get_object_or_404(WhatsAppRecipient, pk=pk)
+            WhatsAppDelivery.objects.create(recipient=admin)
+            messages.success(request, "تمت إضافة رسالة اختبار لدورة الإرسال القادمة.")
+        elif action == "retry":
+            if WhatsAppDelivery.objects.filter(pk=pk, status__in=["failed", "unknown"]).update(
+                status="pending", attempts=0, next_attempt=timezone.now(), last_error=""
+            ):
+                messages.success(request, "تمت جدولة إعادة الإرسال.")
+        else:
+            raise Http404
+        return redirect("controlpanel:whatsapp")
+    return render(request, "controlpanel/whatsapp.html", _panel_context(
+        request, active="whatsapp", page_title="تنبيهات واتساب", configured=ready(),
+        recipients=WhatsAppRecipient.objects.order_by("name"),
+        deliveries=WhatsAppDelivery.objects.select_related("recipient", "order").order_by("-pk")[:50],
+    ))
 
 
 def _backup_action(request):

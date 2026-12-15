@@ -2,14 +2,14 @@ from datetime import timedelta
 from decimal import Decimal
 import uuid
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from catalog.models import Category, Product, ProductVariant
-from orders.models import Coupon, Order, ShippingZone
+from orders.models import Coupon, Order, ShippingZone, WhatsAppRecipient, WhatsAppDelivery
 
 User = get_user_model()
 
@@ -75,7 +75,9 @@ class OrdersAPITests(TestCase):
         self.assertEqual(res_low.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(res_low.data["valid"])
 
+    @override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="test")
     def test_checkout_direct_payload_and_stock_deduction(self):
+        admin = WhatsAppRecipient.objects.create(name="Admin", phone="201111111111")
         url = reverse("api:checkout")
         idempotency_token = str(uuid.uuid4())
         payload = {
@@ -127,6 +129,7 @@ class OrdersAPITests(TestCase):
         invalid = self.client.post(url, bad_coupon, format="json")
         self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(Order.objects.count(), 1)
+        self.assertEqual(WhatsAppDelivery.objects.get().recipient, admin)
 
         # Test tracking endpoint
         track_url = reverse("api:order-track")

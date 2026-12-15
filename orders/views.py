@@ -15,6 +15,7 @@ from catalog.models import Product, ProductVariant
 from .forms import CheckoutForm, TrackOrderForm, resolve_shipping_zone
 from .models import Coupon, Order, OrderItem, OrderNotification, ShippingZone
 from .services import send_order_notifications
+from .whatsapp import queue_admin_messages
 
 
 class InsufficientStock(Exception):
@@ -114,6 +115,7 @@ def checkout(request):
                             ) for item in items
                         ])
                         OrderNotification.objects.create(order=order)
+                        queue_admin_messages(order)
                         order_id = order.pk
                         transaction.on_commit(lambda: send_order_notifications(order_id))
                 except InsufficientStock:

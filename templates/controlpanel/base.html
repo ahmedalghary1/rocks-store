@@ -28,6 +28,7 @@
       {% endfor %}
       {% if request.user.is_superuser %}
         <p>إدارة النظام</p>
+        <a class="{% if active_resource == 'whatsapp' %}active{% endif %}" href="{% url 'controlpanel:whatsapp' %}"><i data-lucide="message-circle"></i><span>تنبيهات واتساب</span></a>
         <a class="{% if active_resource == 'backups' %}active{% endif %}" href="{% url 'controlpanel:backups' %}"><i data-lucide="shield-check"></i><span>النسخ الاحتياطي والاستعادة</span></a>
       {% endif %}
     </nav>

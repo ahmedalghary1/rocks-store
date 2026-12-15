@@ -41,6 +41,8 @@ def _models():
         model._meta.label_lower: model
         for model in apps.get_models(include_auto_created=True)
         if model._meta.managed and not model._meta.proxy
+        # Keep the local admin allowlist when importing another store snapshot.
+        and model._meta.label_lower != "orders.whatsapprecipient"
     }
 
 
@@ -48,7 +50,8 @@ def _schema(tables):
     return {
         name: [[f.attname, f.get_internal_type()] for f in model._meta.concrete_fields]
         for name, model in tables.items()
-        if model._meta.app_label != "sessions"
+        # Clear the outgoing queue on restore. Never replay another store's messages.
+        if model._meta.app_label != "sessions" and name != "orders.whatsappdelivery"
     }
 
 

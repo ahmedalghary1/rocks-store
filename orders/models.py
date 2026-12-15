@@ -159,3 +159,26 @@ class OrderNotification(models.Model):
 
     def __str__(self):
         return f"{self.order.order_number}: {self.get_status_display()}"
+
+
+class WhatsAppRecipient(models.Model):
+    name = models.CharField(max_length=80)
+    phone = models.CharField(max_length=15, unique=True)
+
+
+class WhatsAppDelivery(models.Model):
+    recipient = models.ForeignKey(WhatsAppRecipient, on_delete=models.CASCADE)
+    order = models.ForeignKey(Order, null=True, on_delete=models.CASCADE)  # null for a test
+    status = models.CharField(max_length=12, choices=[
+        ("pending", "في الانتظار"), ("sending", "جارٍ الإرسال"),
+        ("accepted", "قبله Evolution"), ("failed", "فشل الإرسال"),
+        ("unknown", "راجع واتساب قبل إعادة الإرسال"),
+    ], default="pending")
+    attempts = models.PositiveIntegerField(default=0)
+    next_attempt = models.DateTimeField(default=timezone.now)
+    last_error = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["order", "recipient"], name="unique_order_wa_recipient")]
+        indexes = [models.Index(fields=["status", "next_attempt"], name="wa_delivery_due")]

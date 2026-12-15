@@ -15,6 +15,7 @@ from catalog.models import Product, ProductVariant
 from orders.forms import resolve_shipping_zone
 from orders.models import Coupon, Order, OrderItem, OrderNotification, ShippingZone
 from orders.services import send_order_notifications
+from orders.whatsapp import queue_admin_messages
 from api.serializers.orders import (
     CouponValidateResponseSerializer,
     CouponValidateSerializer,
@@ -272,6 +273,7 @@ class CheckoutView(APIView):
                 ]
                 OrderItem.objects.bulk_create(items_to_create)
                 OrderNotification.objects.create(order=order)
+                queue_admin_messages(order)
 
                 order_id = order.pk
                 transaction.on_commit(lambda: send_order_notifications(order_id))

@@ -1,0 +1,411 @@
+diff --git a/orders/models.py b/orders/models.py
+--- a/orders/models.py
++++ b/orders/models.py
+@@ -160,2 +160,25 @@
+     def __str__(self):
+         return f"{self.order.order_number}: {self.get_status_display()}"
++
++
++class WhatsAppRecipient(models.Model):
++    name = models.CharField(max_length=80)
++    phone = models.CharField(max_length=15, unique=True)
++
++
++class WhatsAppDelivery(models.Model):
++    recipient = models.ForeignKey(WhatsAppRecipient, on_delete=models.CASCADE)
++    order = models.ForeignKey(Order, null=True, on_delete=models.CASCADE)  # null for a test
++    status = models.CharField(max_length=12, choices=[
++        ("pending", "في الانتظار"), ("sending", "جارٍ الإرسال"),
++        ("accepted", "قبله Evolution"), ("failed", "فشل الإرسال"),
++        ("unknown", "راجع واتساب قبل إعادة الإرسال"),
++    ], default="pending")
++    attempts = models.PositiveIntegerField(default=0)
++    next_attempt = models.DateTimeField(default=timezone.now)
++    last_error = models.CharField(max_length=100, blank=True)
++    created_at = models.DateTimeField(auto_now_add=True)
++
++    class Meta:
++        constraints = [models.UniqueConstraint(fields=["order", "recipient"], name="unique_order_wa_recipient")]
++        indexes = [models.Index(fields=["status", "next_attempt"], name="wa_delivery_due")]
+diff --git a/orders/views.py b/orders/views.py
+--- a/orders/views.py
++++ b/orders/views.py
+@@ -16,4 +16,5 @@
+ from .models import Coupon, Order, OrderItem, OrderNotification, ShippingZone
+ from .services import send_order_notifications
++from .whatsapp import queue_admin_messages
+ 
+ 
+@@ -115,4 +116,5 @@
+                         ])
+                         OrderNotification.objects.create(order=order)
++                        queue_admin_messages(order)
+                         order_id = order.pk
+                         transaction.on_commit(lambda: send_order_notifications(order_id))
+diff --git a/api/views/orders.py b/api/views/orders.py
+--- a/api/views/orders.py
++++ b/api/views/orders.py
+@@ -16,4 +16,5 @@
+ from orders.models import Coupon, Order, OrderItem, OrderNotification, ShippingZone
+ from orders.services import send_order_notifications
++from orders.whatsapp import queue_admin_messages
+ from api.serializers.orders import (
+     CouponValidateResponseSerializer,
+@@ -273,4 +274,5 @@
+                 OrderItem.objects.bulk_create(items_to_create)
+                 OrderNotification.objects.create(order=order)
++                queue_admin_messages(order)
+ 
+                 order_id = order.pk
+diff --git a/config/settings.py b/config/settings.py
+--- a/config/settings.py
++++ b/config/settings.py
+@@ -214,4 +214,7 @@
+ TRUST_PROXY_HEADERS = env_bool("TRUST_PROXY_HEADERS", False)
+ BACKUP_DIRECTORY = os.getenv("BACKUP_DIRECTORY", "").strip()
++WHATSAPP_ENABLED = env_bool("WHATSAPP_ENABLED", False)
++EVOLUTION_API_KEY = os.getenv("EVOLUTION_API_KEY", "").strip()
++EVOLUTION_INSTANCE = os.getenv("EVOLUTION_INSTANCE", "روكس").strip()
+ STORE_BACKUP_MAX_BYTES = int(os.getenv("STORE_BACKUP_MAX_BYTES", str(8 * 1024**3)))
+ LEGAL_CONTENT_APPROVED = env_bool("LEGAL_CONTENT_APPROVED", False)
+diff --git a/core/store_backup.py b/core/store_backup.py
+--- a/core/store_backup.py
++++ b/core/store_backup.py
+@@ -42,4 +42,6 @@
+         for model in apps.get_models(include_auto_created=True)
+         if model._meta.managed and not model._meta.proxy
++        # Keep the local admin allowlist when importing another store snapshot.
++        and model._meta.label_lower != "orders.whatsapprecipient"
+     }
+ 
+@@ -49,5 +51,6 @@
+         name: [[f.attname, f.get_internal_type()] for f in model._meta.concrete_fields]
+         for name, model in tables.items()
+-        if model._meta.app_label != "sessions"
++        # Clear the outgoing queue on restore. Never replay another store's messages.
++        if model._meta.app_label != "sessions" and name != "orders.whatsappdelivery"
+     }
+ 
+diff --git a/controlpanel/views.py b/controlpanel/views.py
+--- a/controlpanel/views.py
++++ b/controlpanel/views.py
+@@ -31,5 +31,6 @@
+ from core.models import ContactMessage, VisitLog
+ from core.store_backup import BackupError, restore_backup, write_backup
+-from orders.models import Order
++from orders.models import Order, WhatsAppDelivery, WhatsAppRecipient
++from orders.whatsapp import normalize_phone, ready
+ from orders.services import restore_order_stock, send_order_notifications
+ 
+@@ -91,4 +92,49 @@
+         **extra,
+     }
++
++
++@never_cache
++@staff_required
++@require_http_methods(["GET", "POST"])
++def whatsapp(request):
++    if not request.user.is_superuser:
++        raise PermissionDenied
++    if request.method == "POST":
++        action = request.POST.get("action")
++        pk = request.POST.get("id", "")
++        if action == "add":
++            name = request.POST.get("name", "").strip()
++            raw = request.POST.get("phone", "").strip()
++            number = normalize_phone(raw)
++            if not name or len(name) > 80 or not number:
++                messages.error(request, "أدخل اسمًا ورقم موبايل مصريًا أو رقمًا دوليًا يبدأ بعلامة +.")
++            elif WhatsAppRecipient.objects.get_or_create(phone=number, defaults={"name": name})[1]:
++                messages.success(request, "اتضاف الرقم لاستقبال تنبيهات الطلبات الجديدة.")
++            else:
++                messages.error(request, "الرقم مسجّل بالفعل.")
++        elif not pk.isascii() or not pk.isdigit() or len(pk) > 18:
++            raise Http404
++        elif action == "remove":
++            get_object_or_404(WhatsAppRecipient, pk=pk).delete()
++            messages.success(request, "تم حذف الرقم وسجلّه وإلغاء رسائله المعلّقة.")
++        elif not ready():
++            messages.error(request, "فعّل إعدادات واتساب على الخادم أولًا.")
++        elif action == "test":
++            admin = get_object_or_404(WhatsAppRecipient, pk=pk)
++            WhatsAppDelivery.objects.create(recipient=admin)
++            messages.success(request, "تمت إضافة رسالة اختبار لدورة الإرسال القادمة.")
++        elif action == "retry":
++            if WhatsAppDelivery.objects.filter(pk=pk, status__in=["failed", "unknown"]).update(
++                status="pending", attempts=0, next_attempt=timezone.now(), last_error=""
++            ):
++                messages.success(request, "تمت جدولة إعادة الإرسال.")
++        else:
++            raise Http404
++        return redirect("controlpanel:whatsapp")
++    return render(request, "controlpanel/whatsapp.html", _panel_context(
++        request, active="whatsapp", page_title="تنبيهات واتساب", configured=ready(),
++        recipients=WhatsAppRecipient.objects.order_by("name"),
++        deliveries=WhatsAppDelivery.objects.select_related("recipient", "order").order_by("-pk")[:50],
++    ))
+ 
+ 
+diff --git a/controlpanel/urls.py b/controlpanel/urls.py
+--- a/controlpanel/urls.py
++++ b/controlpanel/urls.py
+@@ -9,4 +9,5 @@
+     path("", views.index, name="index"),
+     path("backups/", views.backups, name="backups"),
++    path("whatsapp/", views.whatsapp, name="whatsapp"),
+     path("traffic/", views.traffic_analytics, name="traffic_analytics"),
+     path("traffic/export/", views.traffic_export_csv, name="traffic_export_csv"),
+diff --git a/templates/controlpanel/base.html b/templates/controlpanel/base.html
+--- a/templates/controlpanel/base.html
++++ b/templates/controlpanel/base.html
+@@ -29,4 +29,5 @@
+       {% if request.user.is_superuser %}
+         <p>إدارة النظام</p>
++        <a class="{% if active_resource == 'whatsapp' %}active{% endif %}" href="{% url 'controlpanel:whatsapp' %}"><i data-lucide="message-circle"></i><span>تنبيهات واتساب</span></a>
+         <a class="{% if active_resource == 'backups' %}active{% endif %}" href="{% url 'controlpanel:backups' %}"><i data-lucide="shield-check"></i><span>النسخ الاحتياطي والاستعادة</span></a>
+       {% endif %}
+diff --git a/orders/whatsapp.py b/orders/whatsapp.py
+new file mode 100644
+--- /dev/null
++++ b/orders/whatsapp.py
+@@ -0,0 +1,121 @@
++import json
++import re
++from datetime import timedelta
++from http.client import HTTPSConnection, HTTPException
++from urllib.parse import quote
++
++from django.conf import settings
++from django.urls import reverse
++from django.utils import timezone
++
++from .models import WhatsAppDelivery, WhatsAppRecipient
++from .services import get_site_url
++
++
++def ready():
++    return bool(settings.WHATSAPP_ENABLED and settings.EVOLUTION_API_KEY and settings.EVOLUTION_INSTANCE)
++
++
++def normalize_phone(raw):
++    number = re.sub(r"[\s()-]", "", raw or "")
++    if not re.fullmatch(r"\+?\d+", number):
++        return ""
++    number = "".join(str(int(c)) for c in number.lstrip("+"))
++    international = raw.strip().startswith("+") or number.startswith("00")
++    number = number.removeprefix("00")
++    if re.fullmatch(r"01[0125]\d{8}", number):
++        return "2" + number
++    if not international and re.fullmatch(r"1[0125]\d{8}", number):
++        return "20" + number
++    if number.startswith("20"):
++        return number if re.fullmatch(r"201[0125]\d{8}", number) else ""
++    return number if international and re.fullmatch(r"[1-9]\d{7,14}", number) else ""
++
++
++def customer_numbers(order):
++    return {normalize_phone(order.phone), normalize_phone(order.second_phone)}
++
++
++def queue_admin_messages(order):
++    if ready():
++        recipients = WhatsAppRecipient.objects.exclude(phone__in=customer_numbers(order))
++        WhatsAppDelivery.objects.bulk_create([
++            WhatsAppDelivery(order=order, recipient=admin) for admin in recipients
++        ])
++
++
++def message(order):
++    if order is None:
++        return "رسالة اختبار من ROCKS EV للتأكد من وصول تنبيهات الطلبات للإدارة."
++    link = reverse("controlpanel:edit", args=["orders", order.pk])
++    lines = [
++        f"*طلب جديد من ROCKS EV رقم {order.order_number}*",
++        timezone.localtime(order.created_at).strftime("%Y-%m-%d %H:%M"),
++        f"العميل {order.customer_name}",
++        " / ".join(filter(None, [order.phone, order.second_phone])),
++        "، ".join([order.governorate, order.city, order.address]),
++        "", "*المنتجات*",
++    ]
++    for item in order.items.all():
++        lines.append(f"• {item.product_name_ar or item.product_name} ({item.sku}) × {item.quantity} = {item.total:.2f} ج.م")
++    if order.notes:
++        lines.append("ملاحظات العميل " + " ".join(order.notes.split())[:400])
++    body = "\n".join(lines)
++    if len(body) > 3500:
++        body = body[:3500] + "…\nباقي التفاصيل في لوحة الإدارة"
++    return (f"{body}\n\nالمنتجات {order.subtotal:.2f} ج.م\nالشحن {order.shipping_cost:.2f} ج.م"
++            f"\nالخصم {order.discount:.2f} ج.م\n*الإجمالي {order.total:.2f} ج.م*"
++            f"\nالدفع عند الاستلام\n{get_site_url()}{link}")
++
++
++def send(phone, text):
++    # Fixed HTTPS origin. Never follow redirects with the instance token.
++    api = HTTPSConnection("wa.rocks-ev.com", timeout=12)
++    path = "/message/sendText/" + quote(settings.EVOLUTION_INSTANCE, safe="")
++    body = json.dumps({"number": phone, "text": text, "linkPreview": False})
++    try:
++        api.request("POST", path, body, {"Content-Type": "application/json", "apikey": settings.EVOLUTION_API_KEY})
++        response = api.getresponse()
++        if 200 <= response.status < 300:
++            data = json.loads(response.read(65536))
++            if isinstance(data, dict) and isinstance(data.get("key"), dict) and data["key"].get("id"):
++                return "accepted", ""
++            return "unknown", "استجابة بدون رقم رسالة"
++        code = response.status
++        return ("pending" if code == 429 else "unknown" if code >= 500 or code == 408 else "failed"), f"HTTP {code}"
++    except ConnectionRefusedError:
++        return "pending", "تعذّر الاتصال بالخدمة"
++    except (OSError, HTTPException, ValueError):
++        return "unknown", "تعذّر التأكد من قبول الرسالة"
++    finally:
++        api.close()
++
++
++def process_queue(limit=30):
++    if not ready():
++        return 0
++    now = timezone.now()
++    jobs = WhatsAppDelivery.objects
++    jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
++    due = jobs.filter(status="pending", next_attempt__lte=now).order_by("pk")
++    accepted = 0
++    for pk in list(due.values_list("pk", flat=True)[:limit]):
++        if not due.filter(pk=pk).update(status="sending", next_attempt=timezone.now()+timedelta(minutes=5)):
++            continue
++        job = jobs.select_related("recipient", "order").filter(pk=pk, status="sending").first()
++        if not job:
++            continue
++        phone = job.recipient.phone
++        if job.order and phone in customer_numbers(job.order):
++            job.delete()
++            continue
++        status, error = send(phone, message(job.order))
++        attempt = job.attempts + 1
++        if status == "pending" and attempt >= 5:
++            status = "failed"
++        jobs.filter(pk=pk, status="sending").update(
++            status=status, last_error=error, attempts=attempt,
++            next_attempt=timezone.now()+timedelta(minutes=2 ** min(attempt-1, 4)),
++        )
++        accepted += status == "accepted"
++    return accepted
+diff --git a/orders/management/commands/send_whatsapp_orders.py b/orders/management/commands/send_whatsapp_orders.py
+new file mode 100644
+--- /dev/null
++++ b/orders/management/commands/send_whatsapp_orders.py
+@@ -0,0 +1,14 @@
++from django.core.management.base import BaseCommand, CommandError
++
++from orders.whatsapp import process_queue, ready
++
++
++class Command(BaseCommand):
++    help = "Send pending admin WhatsApp notifications via Evolution."
++
++    def handle(self, *args, **options):
++        if not ready():
++            raise CommandError("Check WHATSAPP_ENABLED, EVOLUTION_API_KEY and EVOLUTION_INSTANCE.")
++        count = process_queue()
++        if count:
++            self.stdout.write(f"Accepted by Evolution: {count}")
+diff --git a/orders/migrations/0008_whatsapp_admin_notifications.py b/orders/migrations/0008_whatsapp_admin_notifications.py
+new file mode 100644
+--- /dev/null
++++ b/orders/migrations/0008_whatsapp_admin_notifications.py
+@@ -0,0 +1,40 @@
++# Generated by Django 5.2.12 on 2026-12-15 12:20
++
++import django.db.models.deletion
++import django.utils.timezone
++from django.db import migrations, models
++
++
++class Migration(migrations.Migration):
++
++    dependencies = [
++        ('orders', '0007_bilingual_order_content'),
++    ]
++
++    operations = [
++        migrations.CreateModel(
++            name='WhatsAppRecipient',
++            fields=[
++                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
++                ('name', models.CharField(max_length=80)),
++                ('phone', models.CharField(max_length=15, unique=True)),
++            ],
++        ),
++        migrations.CreateModel(
++            name='WhatsAppDelivery',
++            fields=[
++                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
++                ('status', models.CharField(choices=[('pending', 'في الانتظار'), ('sending', 'جارٍ الإرسال'), ('accepted', 'قبله Evolution'), ('failed', 'فشل الإرسال'), ('unknown', 'راجع واتساب قبل إعادة الإرسال')], default='pending', max_length=12)),
++                ('attempts', models.PositiveIntegerField(default=0)),
++                ('next_attempt', models.DateTimeField(default=django.utils.timezone.now)),
++                ('last_error', models.CharField(blank=True, max_length=100)),
++                ('created_at', models.DateTimeField(auto_now_add=True)),
++                ('order', models.ForeignKey(null=True, on_delete=django.db.models.deletion.CASCADE, to='orders.order')),
++                ('recipient', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to='orders.whatsapprecipient')),
++            ],
++            options={
++                'indexes': [models.Index(fields=['status', 'next_attempt'], name='wa_delivery_due')],
++                'constraints': [models.UniqueConstraint(fields=('order', 'recipient'), name='unique_order_wa_recipient')],
++            },
++        ),
++    ]
+diff --git a/templates/controlpanel/whatsapp.html b/templates/controlpanel/whatsapp.html
+new file mode 100644
+--- /dev/null
++++ b/templates/controlpanel/whatsapp.html
+@@ -0,0 +1,49 @@
++{% extends 'controlpanel/base.html' %}
++{% block content %}
++<section class="cp-page-head">
++  <div><span>ROCKS EV</span><h2>تنبيهات الطلبات على واتساب</h2>
++    <p>كل رقم مسجّل يستقبل تفاصيل الطلبات الجديدة وبيانات الشحن. نستبعد رقمي العميل الأساسي والبديل من تنبيه طلبه.</p>
++  </div>
++</section>
++{% if not configured %}
++<div class="cp-alert cp-alert--warning">الإرسال متوقف. راجع إعدادات واتساب ومفتاح Evolution على الخادم.</div>
++{% endif %}
++<div class="cp-backup-grid">
++  <section class="cp-card cp-form-card">
++    <header><div><span>للمسؤولين فقط</span><h2>إضافة مستلم</h2></div></header>
++    <form class="cp-backup-form" method="post">
++      {% csrf_token %}
++      <div class="cp-field"><label for="wa-name">اسم المسؤول</label><input class="cp-input" id="wa-name" name="name" maxlength="80" required></div>
++      <div class="cp-field"><label for="wa-phone">رقم واتساب</label><input class="cp-input" id="wa-phone" name="phone" dir="ltr" type="tel" placeholder="01012345678" maxlength="25" required></div>
++      <button class="cp-primary" name="action" value="add">إضافة الرقم</button>
++    </form>
++  </section>
++  <section class="cp-card cp-form-card">
++    <header><div><span>المستلمون</span><h2>أرقام الإدارة ({{ recipients|length }})</h2></div></header>
++    {% for admin in recipients %}
++    <form method="post" class="cp-backup-form">{% csrf_token %}
++      <input type="hidden" name="id" value="{{ admin.pk }}">
++      <strong>{{ admin.name }} · <bdi dir="ltr">+{{ admin.phone }}</bdi></strong>
++      <div><button name="action" value="test" class="cp-secondary" {% if not configured %}disabled{% endif %}>رسالة اختبار</button>
++      <details><summary>حذف الرقم</summary><p>سيُحذف سجل هذا الرقم وتُلغى رسائله المعلّقة.</p>
++        <button class="cp-danger-button" name="action" value="remove">تأكيد الحذف</button></details></div>
++    </form>
++    {% empty %}<p>أضف أول رقم لاستقبال التنبيهات.</p>{% endfor %}
++  </section>
++</div>
++<section class="cp-card">
++  <header><div><span>آخر 50 رسالة</span><h2>سجل الإرسال</h2></div></header>
++  <p>قبول Evolution للرسالة لا يؤكد وصولها للموبايل. حدّث الصفحة بعد تشغيل مهمة الإرسال لمتابعة الحالة.</p>
++  <div class="cp-table-wrap"><table>
++    <thead><tr><th>الوقت</th><th>الطلب</th><th>المستلم</th><th>الحالة</th><th>المحاولات</th><th>الإجراء</th></tr></thead>
++    <tbody>{% for job in deliveries %}
++      <tr><td>{{ job.created_at|date:"d/m H:i" }}</td><td>{% if job.order_id %}<a href="{% url 'controlpanel:edit' 'orders' job.order_id %}">{{ job.order.order_number }}</a>{% else %}اختبار{% endif %}</td>
++      <td>{{ job.recipient.name }} · {{ job.recipient.phone|slice:"-4:" }}</td>
++      <td>{{ job.get_status_display }} <small>{{ job.last_error }}</small></td><td>{{ job.attempts }}</td>
++      <td>{% if job.status == 'failed' or job.status == 'unknown' %}
++        <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ job.pk }}"><button class="cp-secondary" name="action" value="retry">إعادة الإرسال</button></form>
++      {% endif %}</td></tr>
++    {% empty %}<tr><td colspan="6">لا توجد رسائل حتى الآن.</td></tr>{% endfor %}</tbody>
++  </table></div>
++</section>
++{% endblock %}

@@ -1,0 +1,76 @@
+import json
+from unittest.mock import patch
+from urllib.parse import unquote
+
+from django.contrib.auth.models import User
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Order, WhatsAppDelivery, WhatsAppRecipient
+from .whatsapp import process_queue, queue_admin_messages
+
+
+@override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="dummy", EVOLUTION_INSTANCE="روكس")
+class AdminAlertsTests(TestCase):
+    def setUp(self):
+        self.url = reverse("controlpanel:whatsapp")
+        self.admin = User.objects.create_superuser(username="owner")
+        self.client.force_login(self.admin)
+        self.order = Order.objects.create(order_number="ROCKS-1", phone="01012345678",
+            second_phone="+201211111111", customer_name="عميل", address="شارع النيل", subtotal=50, total=50)
+        self.order.items.create(product_name="Cable", product_name_ar="كابل", price=25, quantity=2, total=50)
+        self.recipient = WhatsAppRecipient.objects.create(name="Admin", phone="201111111111")
+
+    @patch("orders.whatsapp.HTTPSConnection")
+    def test_admin_only_and_no_duplicate(self, https):
+        for phone in ("201012345678", "201211111111", "201555555555"):
+            WhatsAppRecipient.objects.create(name="Staff", phone=phone)
+        queue_admin_messages(self.order)
+        https.assert_not_called()
+        response = https.return_value.getresponse.return_value
+        response.status = 201
+        response.read.return_value = b'{"key":{"id":"123"}}'
+        self.assertEqual(process_queue(), 2)
+        self.assertEqual(process_queue(), 0)
+        calls = https.return_value.request.call_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertEqual({json.loads(call.args[2])["number"] for call in calls}, {"201111111111", "201555555555"})
+        _, path, body, headers = calls[0].args
+        self.assertEqual(unquote(path), "/message/sendText/روكس")
+        self.assertEqual(headers["apikey"], "dummy")
+        for part in ("كابل", "شارع النيل", "50.00", "ROCKS-1", "/dashboard/orders/"):
+            self.assertIn(part, json.loads(body)["text"])
+        self.assertContains(self.client.get(self.url), "ROCKS-1")
+
+    @override_settings(WHATSAPP_ENABLED=False)
+    def test_disabled(self):
+        queue_admin_messages(self.order)
+        self.assertFalse(WhatsAppDelivery.objects.exists())
+
+    def test_manage(self):
+        for phone in ("01022222222", "+20 1022222222"):
+            self.client.post(self.url, {"action":"add", "name":"Tester", "phone":phone})
+        self.assertEqual(WhatsAppRecipient.objects.count(), 2)
+        self.client.post(self.url, {"action":"test", "id":self.recipient.pk})
+        self.assertIsNone(WhatsAppDelivery.objects.get().order)
+        self.client.post(self.url, {"action":"remove", "id":self.recipient.pk})
+        self.assertFalse(WhatsAppDelivery.objects.exists())
+        self.client.force_login(User.objects.create_user(username="staff", is_staff=True))
+        self.assertEqual(self.client.post(self.url, {"action":"add","name":"x","phone":"01022222221"}).status_code, 403)
+        self.assertEqual(WhatsAppRecipient.objects.count(), 1)
+
+    @patch("orders.whatsapp.HTTPSConnection")
+    def test_rate_limit_then_timeout_is_not_replayed(self, https):
+        queue_admin_messages(self.order)
+        https.return_value.getresponse.return_value.status = 429
+        process_queue()
+        job = WhatsAppDelivery.objects.get()
+        self.assertEqual(job.status, "pending")
+        self.assertGreater(job.next_attempt, timezone.now())
+        WhatsAppDelivery.objects.update(next_attempt=timezone.now())
+        https.return_value.request.side_effect = TimeoutError
+        process_queue()
+        process_queue()
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.attempts), ("unknown", 2))
