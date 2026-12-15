@@ -1,0 +1,207 @@
+diff --git a/.env.example b/.env.example
+index 41a2523..00a1074 100644
+--- a/.env.example
++++ b/.env.example
+@@ -28,7 +28,7 @@ EMAIL_TIMEOUT=10
+ DEFAULT_FROM_EMAIL=
+ ORDER_NOTIFICATION_EMAIL=
+ WHATSAPP_ENABLED=False
+-EVOLUTION_INSTANCE=روكس
++EVOLUTION_INSTANCE=rocks
+ EVOLUTION_API_KEY=
+ ERROR_NOTIFICATION_EMAIL=
+ 
+diff --git a/config/settings.py b/config/settings.py
+index 2469624..0b1bbac 100644
+--- a/config/settings.py
++++ b/config/settings.py
+@@ -215,7 +215,7 @@ TRUST_PROXY_HEADERS = env_bool("TRUST_PROXY_HEADERS", False)
+ BACKUP_DIRECTORY = os.getenv("BACKUP_DIRECTORY", "").strip()
+ WHATSAPP_ENABLED = env_bool("WHATSAPP_ENABLED", False)
+ EVOLUTION_API_KEY = os.getenv("EVOLUTION_API_KEY", "").strip()
+-EVOLUTION_INSTANCE = os.getenv("EVOLUTION_INSTANCE", "روكس").strip()
++EVOLUTION_INSTANCE = os.getenv("EVOLUTION_INSTANCE", "rocks").strip()
+ STORE_BACKUP_MAX_BYTES = int(os.getenv("STORE_BACKUP_MAX_BYTES", str(8 * 1024**3)))
+ LEGAL_CONTENT_APPROVED = env_bool("LEGAL_CONTENT_APPROVED", False)
+ 
+diff --git a/orders/management/commands/send_whatsapp_orders.py b/orders/management/commands/send_whatsapp_orders.py
+index d2f2fc2..955dbb7 100644
+--- a/orders/management/commands/send_whatsapp_orders.py
++++ b/orders/management/commands/send_whatsapp_orders.py
+@@ -1,12 +1,25 @@
+ from django.core.management.base import BaseCommand, CommandError
+ 
+-from orders.whatsapp import process_queue, ready
++from orders.models import Order, WhatsAppDelivery, WhatsAppRecipient
++from orders.whatsapp import customer_numbers, process_queue, ready
+ 
+ 
+ class Command(BaseCommand):
+     help = "Send pending admin WhatsApp notifications via Evolution."
+ 
++    def add_arguments(self, parser):
++        parser.add_argument("--status", action="store_true", help="Inspect the last five orders without sending anything.")
++
+     def handle(self, *args, **options):
++        if options["status"]:
++            phones = set(WhatsAppRecipient.objects.values_list("phone", flat=True))
++            self.stdout.write(f"Configured: {ready()} | Admin numbers: {len(phones)}")
++            for order in Order.objects.order_by("-pk")[:5]:
++                eligible = len(phones - customer_numbers(order))
++                deliveries = WhatsAppDelivery.objects.filter(order=order).values_list("status", "last_error")
++                states = ", ".join(f"{state} {error}".strip() for state, error in deliveries)
++                self.stdout.write(f"{order.order_number} | Eligible now: {eligible} | {states or 'no messages'}")
++            return
+         if not ready():
+             raise CommandError("Check WHATSAPP_ENABLED, EVOLUTION_API_KEY and EVOLUTION_INSTANCE.")
+         count = process_queue()
+diff --git a/orders/test_whatsapp.py b/orders/test_whatsapp.py
+index 235660e..a0d0d6f 100644
+--- a/orders/test_whatsapp.py
++++ b/orders/test_whatsapp.py
+@@ -1,14 +1,63 @@
+ import json
++from io import StringIO
+ from unittest.mock import patch
+ from urllib.parse import unquote
+ 
+ from django.contrib.auth.models import User
+-from django.test import TestCase, override_settings
++from django.core.management import call_command
++from django.db import transaction
++from django.test import TestCase, TransactionTestCase, override_settings
+ from django.urls import reverse
+ from django.utils import timezone
+ 
+ from .models import Order, WhatsAppDelivery, WhatsAppRecipient
+-from .whatsapp import process_queue, queue_admin_messages
++from .whatsapp import _worker, process_queue, queue_admin_messages
++
++
++@override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="dummy", EVOLUTION_INSTANCE="rocks")
++class AutomaticDispatchTests(TransactionTestCase):
++    def setUp(self):
++        self.order = Order.objects.create(order_number="ROCKS-2", phone="01012345678",
++            second_phone="01211111111", subtotal=50, total=50)
++        self.recipient = WhatsAppRecipient.objects.create(name="Admin", phone="201111111111")
++
++    @patch("orders.whatsapp.send", return_value=("accepted", ""))
++    def test_real_worker_after_commit_only_for_new_order(self, send):
++        old = WhatsAppDelivery.objects.create(recipient=self.recipient)
++        for phone in ["201012345678", "201211111111", "201555555555"]:
++            WhatsAppRecipient.objects.create(name="Staff", phone=phone)
++        with transaction.atomic():
++            queue_admin_messages(self.order)
++            send.assert_not_called()
++        _worker.submit(lambda: None).result(timeout=10)
++        self.assertEqual(send.call_count, 2)
++        self.assertEqual({c.args[0] for c in send.call_args_list}, {"201111111111", "201555555555"})
++        self.assertTrue(all("ROCKS-2" in c.args[1] for c in send.call_args_list))
++        self.assertEqual(WhatsAppDelivery.objects.filter(status="accepted").count(), 2)
++        old.refresh_from_db()
++        self.assertEqual(old.status, "pending")
++        output = StringIO()
++        call_command("send_whatsapp_orders", "--status", stdout=output)
++        self.assertIn("Eligible now: 2", output.getvalue())
++        self.assertNotIn(self.recipient.phone, output.getvalue())
++        self.assertEqual(send.call_count, 2)
++        old.delete()
++        self.assertEqual(process_queue(), 0)
++
++    @patch("orders.whatsapp._worker.submit")
++    def test_rollback_does_not_start_worker(self, submit):
++        with transaction.atomic():
++            queue_admin_messages(self.order)
++            transaction.set_rollback(True)
++        submit.assert_not_called()
++        self.assertFalse(WhatsAppDelivery.objects.exists())
++
++    @patch("orders.whatsapp._worker.submit", side_effect=RuntimeError("worker unavailable"))
++    def test_failed_launch_leaves_pending_message_for_cron(self, submit):
++        with self.assertLogs("django.db.backends.base", level="ERROR"):
++            with transaction.atomic():
++                queue_admin_messages(self.order)
++        self.assertEqual(WhatsAppDelivery.objects.get().status, "pending")
+ 
+ 
+ @override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="dummy", EVOLUTION_INSTANCE="روكس")
+diff --git a/orders/whatsapp.py b/orders/whatsapp.py
+index 09459ca..7f647c6 100644
+--- a/orders/whatsapp.py
++++ b/orders/whatsapp.py
+@@ -1,10 +1,13 @@
+ import json
++import logging
+ import re
++from concurrent.futures import ThreadPoolExecutor
+ from datetime import timedelta
+ from http.client import HTTPSConnection, HTTPException
+ from urllib.parse import quote
+ 
+ from django.conf import settings
++from django.db import connections, transaction
+ from django.urls import reverse
+ from django.utils import timezone
+ 
+@@ -12,6 +15,11 @@ from .models import WhatsAppDelivery, WhatsAppRecipient
+ from .services import get_site_url
+ 
+ 
++logger = logging.getLogger(__name__)
++# One worker per web process. The durable queue remains available to cron.
++_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="admin-whatsapp")
++
++
+ def ready():
+     return bool(settings.WHATSAPP_ENABLED and settings.EVOLUTION_API_KEY and settings.EVOLUTION_INSTANCE)
+ 
+@@ -37,11 +45,26 @@ def customer_numbers(order):
+ 
+ 
+ def queue_admin_messages(order):
+-    if ready():
+-        recipients = WhatsAppRecipient.objects.exclude(phone__in=customer_numbers(order))
+-        WhatsAppDelivery.objects.bulk_create([
+-            WhatsAppDelivery(order=order, recipient=admin) for admin in recipients
+-        ])
++    if not ready():
++        return
++    recipients = WhatsAppRecipient.objects.exclude(phone__in=customer_numbers(order))
++    jobs = [WhatsAppDelivery(order=order, recipient=admin) for admin in recipients]
++    if not jobs:
++        logger.info("No eligible WhatsApp recipients for order %s", order.pk)
++        return
++    WhatsAppDelivery.objects.bulk_create(jobs)
++    order_id = order.pk
++    transaction.on_commit(lambda: _worker.submit(_dispatch_order, order_id), robust=True)
++
++
++def _dispatch_order(order_id):
++    try:
++        process_queue(order_id=order_id)
++    except Exception:
++        logger.exception("Could not process WhatsApp queue for order %s", order_id)
++    finally:
++        # Background workers are outside Django's request connection lifecycle.
++        connections.close_all()
+ 
+ 
+ def message(order):
+@@ -91,13 +114,16 @@ def send(phone, text):
+         api.close()
+ 
+ 
+-def process_queue(limit=30, *, delivery_id=None):
++def process_queue(limit=30, *, delivery_id=None, order_id=None):
+     if not ready():
+         return 0
+     now = timezone.now()
+     jobs = WhatsAppDelivery.objects.all()
+     if delivery_id is not None:
+         jobs = jobs.filter(pk=delivery_id)
++    elif order_id is not None:
++        jobs = jobs.filter(order_id=order_id)
++        limit = None  # Include every eligible admin for this order.
+     else:
+         jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
+     due = jobs.filter(status="pending", next_attempt__lte=now).order_by("pk")

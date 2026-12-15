@@ -1,15 +1,23 @@
 import json
+import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from http.client import HTTPSConnection, HTTPException
 from urllib.parse import quote
 
 from django.conf import settings
+from django.db import connections, transaction
 from django.urls import reverse
 from django.utils import timezone
 
 from .models import WhatsAppDelivery, WhatsAppRecipient
 from .services import get_site_url
+
+
+logger = logging.getLogger(__name__)
+# One worker per web process. The durable queue remains available to cron.
+_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="admin-whatsapp")
 
 
 def ready():
@@ -37,11 +45,26 @@ def customer_numbers(order):
 
 
 def queue_admin_messages(order):
-    if ready():
-        recipients = WhatsAppRecipient.objects.exclude(phone__in=customer_numbers(order))
-        WhatsAppDelivery.objects.bulk_create([
-            WhatsAppDelivery(order=order, recipient=admin) for admin in recipients
-        ])
+    if not ready():
+        return
+    recipients = WhatsAppRecipient.objects.exclude(phone__in=customer_numbers(order))
+    jobs = [WhatsAppDelivery(order=order, recipient=admin) for admin in recipients]
+    if not jobs:
+        logger.info("No eligible WhatsApp recipients for order %s", order.pk)
+        return
+    WhatsAppDelivery.objects.bulk_create(jobs)
+    order_id = order.pk
+    transaction.on_commit(lambda: _worker.submit(_dispatch_order, order_id), robust=True)
+
+
+def _dispatch_order(order_id):
+    try:
+        process_queue(order_id=order_id)
+    except Exception:
+        logger.exception("Could not process WhatsApp queue for order %s", order_id)
+    finally:
+        # Background workers are outside Django's request connection lifecycle.
+        connections.close_all()
 
 
 def message(order):
@@ -91,13 +114,16 @@ def send(phone, text):
         api.close()
 
 
-def process_queue(limit=30, *, delivery_id=None):
+def process_queue(limit=30, *, delivery_id=None, order_id=None):
     if not ready():
         return 0
     now = timezone.now()
     jobs = WhatsAppDelivery.objects.all()
     if delivery_id is not None:
         jobs = jobs.filter(pk=delivery_id)
+    elif order_id is not None:
+        jobs = jobs.filter(order_id=order_id)
+        limit = None  # Include every eligible admin for this order.
     else:
         jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
     due = jobs.filter(status="pending", next_attempt__lte=now).order_by("pk")

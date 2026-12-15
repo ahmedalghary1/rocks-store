@@ -1,14 +1,63 @@
 import json
+from io import StringIO
 from unittest.mock import patch
 from urllib.parse import unquote
 
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.core.management import call_command
+from django.db import transaction
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from .models import Order, WhatsAppDelivery, WhatsAppRecipient
-from .whatsapp import process_queue, queue_admin_messages
+from .whatsapp import _worker, process_queue, queue_admin_messages
+
+
+@override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="dummy", EVOLUTION_INSTANCE="rocks")
+class AutomaticDispatchTests(TransactionTestCase):
+    def setUp(self):
+        self.order = Order.objects.create(order_number="ROCKS-2", phone="01012345678",
+            second_phone="01211111111", subtotal=50, total=50)
+        self.recipient = WhatsAppRecipient.objects.create(name="Admin", phone="201111111111")
+
+    @patch("orders.whatsapp.send", return_value=("accepted", ""))
+    def test_real_worker_after_commit_only_for_new_order(self, send):
+        old = WhatsAppDelivery.objects.create(recipient=self.recipient)
+        for phone in ["201012345678", "201211111111", "201555555555"]:
+            WhatsAppRecipient.objects.create(name="Staff", phone=phone)
+        with transaction.atomic():
+            queue_admin_messages(self.order)
+            send.assert_not_called()
+        _worker.submit(lambda: None).result(timeout=10)
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual({c.args[0] for c in send.call_args_list}, {"201111111111", "201555555555"})
+        self.assertTrue(all("ROCKS-2" in c.args[1] for c in send.call_args_list))
+        self.assertEqual(WhatsAppDelivery.objects.filter(status="accepted").count(), 2)
+        old.refresh_from_db()
+        self.assertEqual(old.status, "pending")
+        output = StringIO()
+        call_command("send_whatsapp_orders", "--status", stdout=output)
+        self.assertIn("Eligible now: 2", output.getvalue())
+        self.assertNotIn(self.recipient.phone, output.getvalue())
+        self.assertEqual(send.call_count, 2)
+        old.delete()
+        self.assertEqual(process_queue(), 0)
+
+    @patch("orders.whatsapp._worker.submit")
+    def test_rollback_does_not_start_worker(self, submit):
+        with transaction.atomic():
+            queue_admin_messages(self.order)
+            transaction.set_rollback(True)
+        submit.assert_not_called()
+        self.assertFalse(WhatsAppDelivery.objects.exists())
+
+    @patch("orders.whatsapp._worker.submit", side_effect=RuntimeError("worker unavailable"))
+    def test_failed_launch_leaves_pending_message_for_cron(self, submit):
+        with self.assertLogs("django.db.backends.base", level="ERROR"):
+            with transaction.atomic():
+                queue_admin_messages(self.order)
+        self.assertEqual(WhatsAppDelivery.objects.get().status, "pending")
 
 
 @override_settings(WHATSAPP_ENABLED=True, EVOLUTION_API_KEY="dummy", EVOLUTION_INSTANCE="روكس")
