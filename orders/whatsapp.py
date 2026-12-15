@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from http.client import HTTPSConnection, HTTPException
@@ -100,12 +101,63 @@ def message(order):
             f"\nالدفع عند الاستلام\n{get_site_url()}{link}")
 
 
+def _error_summary(response):
+    # Evolution may echo the request, so never log the raw error or recipient.
+    code = response.status
+    summary = f"HTTP {code}"
+    if code < 500:
+        return summary
+    try:
+        data = response.read(16384).decode("utf-8", errors="replace")
+    except (OSError, HTTPException):
+        return summary
+    if data.lstrip().startswith("<"):
+        return summary + " (HTML)"
+    for pattern, label in [
+        (r"prisma|\bP[12]\d{3}\b", "Prisma"),
+        (r"connection closed|not connected|connection lost|disconnected", "connection closed"),
+        (r"timed? ?out|ETIMEDOUT", "timeout"),
+        (r"out of memory|EAGAIN|ENOMEM", "resource limit"),
+        (r"invalid jid|invalid number", "invalid recipient"),
+    ]:
+        if re.search(pattern, data, re.I):
+            return f"{summary} ({label})"
+    return summary + (" (JSON)" if data.lstrip().startswith("{") else "")
+
+
+def _session_check(api, instance):
+    # A newly started Evolution process can answer HTTP before loading Baileys.
+    # Only poll the read-only endpoint. Never repeat an ambiguous POST.
+    for delay in (0, 2, 4):
+        if delay:
+            time.sleep(delay)
+        try:
+            api.request("GET", "/instance/connectionState/" + instance,
+                        headers={"apikey": settings.EVOLUTION_API_KEY})
+            response = api.getresponse()
+            if response.status != 200:
+                status = "failed" if response.status in (401, 403) else "pending"
+                return status, f"connectionState HTTP {response.status}"
+            data = json.loads(response.read(16384))
+        except (OSError, HTTPException, ValueError):
+            return "pending", "تعذر فحص اتصال واتساب قبل الإرسال"
+        info = data.get("instance") if isinstance(data, dict) else None
+        state = info.get("state") if isinstance(info, dict) else None
+        if state == "open" and info.get("instanceName") == settings.EVOLUTION_INSTANCE:
+            return None
+    return "pending", "جلسة واتساب غير جاهزة" if state else "جلسة واتساب غير محمّلة"
+
+
 def send(phone, text):
     # Fixed HTTPS origin. Never follow redirects with the instance token.
     api = HTTPSConnection("wa.rocks-ev.com", timeout=12)
-    path = "/message/sendText/" + quote(settings.EVOLUTION_INSTANCE, safe="")
-    body = json.dumps({"number": phone, "text": text, "linkPreview": False})
+    instance = quote(settings.EVOLUTION_INSTANCE, safe="")
+    path = "/message/sendText/" + instance
+    body = json.dumps({"number": phone, "text": text, "linkPreview": False}, ensure_ascii=False).encode("utf-8")
     try:
+        unavailable = _session_check(api, instance)
+        if unavailable:
+            return unavailable
         api.request("POST", path, body, {"Content-Type": "application/json", "apikey": settings.EVOLUTION_API_KEY})
         response = api.getresponse()
         if 200 <= response.status < 300:
@@ -114,7 +166,7 @@ def send(phone, text):
                 return "accepted", ""
             return "unknown", "استجابة بدون رقم رسالة"
         code = response.status
-        return ("pending" if code == 429 else "unknown" if code >= 500 or code == 408 else "failed"), f"HTTP {code}"
+        return ("pending" if code == 429 else "unknown" if code >= 500 or code == 408 else "failed"), _error_summary(response)
     except ConnectionRefusedError:
         return "pending", "تعذّر الاتصال بالخدمة"
     except (OSError, HTTPException, ValueError):

@@ -1,6 +1,6 @@
 import json
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import unquote
 
 from django.contrib.auth.models import User
@@ -28,9 +28,11 @@ class AutomaticDispatchTests(TransactionTestCase):
         product = Product.objects.create(name="Cable", slug="test-cable", sku="C-1",
             category=Category.objects.create(name="Cables", slug="test-cables"),
             price=50, stock_quantity=2)
-        response = https.return_value.getresponse.return_value
-        response.status = 201
+        state = Mock(status=200)
+        state.read.return_value = b'{"instance":{"instanceName":"rocks","state":"open"}}'
+        response = Mock(status=201)
         response.read.return_value = b'{"key":{"id":"test-only"}}'
+        https.return_value.getresponse.side_effect = [state, response]
         self.client.post(reverse("cart:add", args=[product.pk]), {"quantity": 1})
         self.client.get(reverse("orders:checkout"))
         checkout = self.client.post(reverse("orders:checkout"), {
@@ -44,7 +46,7 @@ class AutomaticDispatchTests(TransactionTestCase):
         self.assertEqual(job.status, "accepted")
         self.assertEqual(job.order.phone, "01111111111")
         self.assertEqual(process_queue(), 0)
-        https.return_value.request.assert_called_once()
+        self.assertEqual([c.args[0] for c in https.return_value.request.call_args_list], ["GET", "POST"])
         method, path, body, headers = https.return_value.request.call_args.args
         self.assertEqual((method, path), ("POST", "/message/sendText/rocks"))
         self.assertEqual(json.loads(body)["number"], self.recipient.phone)
@@ -104,8 +106,9 @@ class AdminAlertsTests(TestCase):
         self.order.items.create(product_name="Cable", product_name_ar="كابل", price=25, quantity=2, total=50)
         self.recipient = WhatsAppRecipient.objects.create(name="Admin", phone="201111111111")
 
+    @patch("orders.whatsapp._session_check", return_value=None)
     @patch("orders.whatsapp.HTTPSConnection")
-    def test_admin_only_and_no_duplicate(self, https):
+    def test_admin_only_and_no_duplicate(self, https, check):
         WhatsAppRecipient.objects.create(name="Staff", phone="201555555555")
         queue_admin_messages(self.order)
         https.assert_not_called()
@@ -181,8 +184,42 @@ class AdminAlertsTests(TestCase):
         job.refresh_from_db()
         self.assertEqual(job.status, "accepted")
 
+    @override_settings(EVOLUTION_INSTANCE="rocks")
+    @patch("orders.whatsapp.time.sleep")
     @patch("orders.whatsapp.HTTPSConnection")
-    def test_rate_limit_then_timeout_is_not_replayed(self, https):
+    def test_cold_session_waits_until_open_before_single_post(self, https, sleep):
+        queue_admin_messages(self.order)
+        missing, connected, accepted = Mock(status=200), Mock(status=200), Mock(status=201)
+        missing.read.return_value = b'{"instance":{"instanceName":"rocks"}}'
+        connected.read.return_value = b'{"instance":{"instanceName":"rocks","state":"open"}}'
+        accepted.read.return_value = b'{"key":{"id":"test-only"}}'
+        https.return_value.getresponse.side_effect = [missing, missing, missing, missing, connected, accepted]
+        self.assertEqual(process_queue(), 0)
+        self.assertEqual(WhatsAppDelivery.objects.get().status, "pending")
+        self.assertTrue(all(c.args[0] == "GET" for c in https.return_value.request.call_args_list))
+        WhatsAppDelivery.objects.update(next_attempt=timezone.now())
+        self.assertEqual(process_queue(), 1)
+        self.assertEqual([c.args[0] for c in https.return_value.request.call_args_list].count("POST"), 1)
+
+    @patch("orders.whatsapp._session_check", return_value=None)
+    @patch("orders.whatsapp.HTTPSConnection")
+    def test_server_error_is_sanitized_and_not_replayed(self, https, check):
+        queue_admin_messages(self.order)
+        response = https.return_value.getresponse.return_value
+        response.status = 500
+        response.read.return_value = b'{"message":"Connection Closed for private recipient"}'
+        self.assertEqual(process_queue(), 0)
+        self.assertEqual(process_queue(), 0)
+        job = WhatsAppDelivery.objects.get()
+        self.assertEqual(job.last_error, "HTTP 500 (connection closed)")
+        self.assertEqual(job.status, "unknown")
+        https.return_value.request.assert_called_once()
+        body = https.return_value.request.call_args.args[2]
+        self.assertIn("كابل".encode("utf-8"), body)
+
+    @patch("orders.whatsapp._session_check", return_value=None)
+    @patch("orders.whatsapp.HTTPSConnection")
+    def test_rate_limit_then_timeout_is_not_replayed(self, https, check):
         queue_admin_messages(self.order)
         https.return_value.getresponse.return_value.status = 429
         process_queue()
