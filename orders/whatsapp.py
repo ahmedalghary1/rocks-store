@@ -91,12 +91,15 @@ def send(phone, text):
         api.close()
 
 
-def process_queue(limit=30):
+def process_queue(limit=30, *, delivery_id=None):
     if not ready():
         return 0
     now = timezone.now()
-    jobs = WhatsAppDelivery.objects
-    jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
+    jobs = WhatsAppDelivery.objects.all()
+    if delivery_id is not None:
+        jobs = jobs.filter(pk=delivery_id)
+    else:
+        jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
     due = jobs.filter(status="pending", next_attempt__lte=now).order_by("pk")
     accepted = 0
     for pk in list(due.values_list("pk", flat=True)[:limit]):

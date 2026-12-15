@@ -1,0 +1,122 @@
+diff --git a/controlpanel/views.py b/controlpanel/views.py
+index bc78189..ebb6fd7 100644
+--- a/controlpanel/views.py
++++ b/controlpanel/views.py
+@@ -31,7 +31,7 @@ from catalog.validators import MAX_IMAGE_SIZE, validate_image_size
+ from core.models import ContactMessage, VisitLog
+ from core.store_backup import BackupError, restore_backup, write_backup
+ from orders.models import Order, WhatsAppDelivery, WhatsAppRecipient
+-from orders.whatsapp import normalize_phone, ready
++from orders.whatsapp import normalize_phone, process_queue, ready
+ from orders.services import restore_order_stock, send_order_notifications
+ 
+ from .forms import StaffAuthenticationForm, form_for, product_length_formset
+@@ -121,13 +121,15 @@ def whatsapp(request):
+             messages.error(request, "فعّل إعدادات واتساب على الخادم أولًا.")
+         elif action == "test":
+             admin = get_object_or_404(WhatsAppRecipient, pk=pk)
+-            WhatsAppDelivery.objects.create(recipient=admin)
+-            messages.success(request, "تمت إضافة رسالة اختبار لدورة الإرسال القادمة.")
++            job = WhatsAppDelivery.objects.create(recipient=admin)
++            process_queue(delivery_id=job.pk)
++            _delivery_feedback(request, job.pk)
+         elif action == "retry":
+             if WhatsAppDelivery.objects.filter(pk=pk, status__in=["failed", "unknown"]).update(
+                 status="pending", attempts=0, next_attempt=timezone.now(), last_error=""
+             ):
+-                messages.success(request, "تمت جدولة إعادة الإرسال.")
++                process_queue(delivery_id=pk)
++                _delivery_feedback(request, pk)
+         else:
+             raise Http404
+         return redirect("controlpanel:whatsapp")
+@@ -138,6 +140,20 @@ def whatsapp(request):
+     ))
+ 
+ 
++def _delivery_feedback(request, pk):
++    job = WhatsAppDelivery.objects.filter(pk=pk).first()
++    if not job:
++        messages.warning(request, "لم تعد الرسالة في سجل الإرسال.")
++    elif job.status == "accepted":
++        messages.success(request, "قبل Evolution الرسالة. تحقّق من وصولها على هاتف المستلم.")
++    elif job.status == "pending":
++        messages.warning(request, "تعذّر الإرسال الآن. ستعيد المهمة المجدولة المحاولة.")
++    elif job.status == "sending":
++        messages.info(request, "جارٍ إرسال الرسالة.")
++    else:
++        messages.error(request, f"{job.get_status_display()} — {job.last_error}")
++
++
+ def _backup_action(request):
+     action = request.POST.get("action")
+     if action not in {"download", "restore"}:
+diff --git a/orders/test_whatsapp.py b/orders/test_whatsapp.py
+index e9b47ec..235660e 100644
+--- a/orders/test_whatsapp.py
++++ b/orders/test_whatsapp.py
+@@ -48,18 +48,37 @@ class AdminAlertsTests(TestCase):
+         queue_admin_messages(self.order)
+         self.assertFalse(WhatsAppDelivery.objects.exists())
+ 
+-    def test_manage(self):
++    @patch("orders.whatsapp.send", return_value=("accepted", ""))
++    def test_manage(self, send):
+         for phone in ("01022222222", "+20 1022222222"):
+             self.client.post(self.url, {"action":"add", "name":"Tester", "phone":phone})
+         self.assertEqual(WhatsAppRecipient.objects.count(), 2)
+-        self.client.post(self.url, {"action":"test", "id":self.recipient.pk})
+-        self.assertIsNone(WhatsAppDelivery.objects.get().order)
++        queue_admin_messages(self.order)
++        response = self.client.post(self.url, {"action":"test", "id":self.recipient.pk}, follow=True)
++        self.assertContains(response, "قبل Evolution الرسالة")
++        send.assert_called_once()
++        self.assertEqual(send.call_args.args[0], self.recipient.phone)
++        self.assertEqual(WhatsAppDelivery.objects.get(order=None).status, "accepted")
++        self.assertEqual(WhatsAppDelivery.objects.filter(order=self.order, status="pending").count(), 2)
+         self.client.post(self.url, {"action":"remove", "id":self.recipient.pk})
+-        self.assertFalse(WhatsAppDelivery.objects.exists())
++        self.assertFalse(WhatsAppDelivery.objects.filter(recipient=self.recipient).exists())
+         self.client.force_login(User.objects.create_user(username="staff", is_staff=True))
+         self.assertEqual(self.client.post(self.url, {"action":"add","name":"x","phone":"01022222221"}).status_code, 403)
+         self.assertEqual(WhatsAppRecipient.objects.count(), 1)
+ 
++    @patch("orders.whatsapp.send", side_effect=[("failed", "HTTP 401"), ("accepted", "")])
++    def test_retry_only_selected_and_never_replay_accepted(self, send):
++        response = self.client.post(self.url, {"action":"test", "id":self.recipient.pk}, follow=True)
++        self.assertContains(response, "HTTP 401")
++        job = WhatsAppDelivery.objects.get()
++        queue_admin_messages(self.order)
++        for _ in range(2):
++            self.client.post(self.url, {"action":"retry", "id":job.pk})
++        self.assertEqual(send.call_count, 2)
++        self.assertEqual(WhatsAppDelivery.objects.get(order=self.order).status, "pending")
++        job.refresh_from_db()
++        self.assertEqual(job.status, "accepted")
++
+     @patch("orders.whatsapp.HTTPSConnection")
+     def test_rate_limit_then_timeout_is_not_replayed(self, https):
+         queue_admin_messages(self.order)
+diff --git a/orders/whatsapp.py b/orders/whatsapp.py
+index ebde8ce..09459ca 100644
+--- a/orders/whatsapp.py
++++ b/orders/whatsapp.py
+@@ -91,12 +91,15 @@ def send(phone, text):
+         api.close()
+ 
+ 
+-def process_queue(limit=30):
++def process_queue(limit=30, *, delivery_id=None):
+     if not ready():
+         return 0
+     now = timezone.now()
+-    jobs = WhatsAppDelivery.objects
+-    jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
++    jobs = WhatsAppDelivery.objects.all()
++    if delivery_id is not None:
++        jobs = jobs.filter(pk=delivery_id)
++    else:
++        jobs.filter(status="sending", next_attempt__lt=now).update(status="unknown", last_error="انقطع عامل الإرسال")
+     due = jobs.filter(status="pending", next_attempt__lte=now).order_by("pk")
+     accepted = 0
+     for pk in list(due.values_list("pk", flat=True)[:limit]):

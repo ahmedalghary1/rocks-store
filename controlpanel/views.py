@@ -31,7 +31,7 @@ from catalog.validators import MAX_IMAGE_SIZE, validate_image_size
 from core.models import ContactMessage, VisitLog
 from core.store_backup import BackupError, restore_backup, write_backup
 from orders.models import Order, WhatsAppDelivery, WhatsAppRecipient
-from orders.whatsapp import normalize_phone, ready
+from orders.whatsapp import normalize_phone, process_queue, ready
 from orders.services import restore_order_stock, send_order_notifications
 
 from .forms import StaffAuthenticationForm, form_for, product_length_formset
@@ -121,13 +121,15 @@ def whatsapp(request):
             messages.error(request, "فعّل إعدادات واتساب على الخادم أولًا.")
         elif action == "test":
             admin = get_object_or_404(WhatsAppRecipient, pk=pk)
-            WhatsAppDelivery.objects.create(recipient=admin)
-            messages.success(request, "تمت إضافة رسالة اختبار لدورة الإرسال القادمة.")
+            job = WhatsAppDelivery.objects.create(recipient=admin)
+            process_queue(delivery_id=job.pk)
+            _delivery_feedback(request, job.pk)
         elif action == "retry":
             if WhatsAppDelivery.objects.filter(pk=pk, status__in=["failed", "unknown"]).update(
                 status="pending", attempts=0, next_attempt=timezone.now(), last_error=""
             ):
-                messages.success(request, "تمت جدولة إعادة الإرسال.")
+                process_queue(delivery_id=pk)
+                _delivery_feedback(request, pk)
         else:
             raise Http404
         return redirect("controlpanel:whatsapp")
@@ -136,6 +138,20 @@ def whatsapp(request):
         recipients=WhatsAppRecipient.objects.order_by("name"),
         deliveries=WhatsAppDelivery.objects.select_related("recipient", "order").order_by("-pk")[:50],
     ))
+
+
+def _delivery_feedback(request, pk):
+    job = WhatsAppDelivery.objects.filter(pk=pk).first()
+    if not job:
+        messages.warning(request, "لم تعد الرسالة في سجل الإرسال.")
+    elif job.status == "accepted":
+        messages.success(request, "قبل Evolution الرسالة. تحقّق من وصولها على هاتف المستلم.")
+    elif job.status == "pending":
+        messages.warning(request, "تعذّر الإرسال الآن. ستعيد المهمة المجدولة المحاولة.")
+    elif job.status == "sending":
+        messages.info(request, "جارٍ إرسال الرسالة.")
+    else:
+        messages.error(request, f"{job.get_status_display()} — {job.last_error}")
 
 
 def _backup_action(request):

@@ -48,17 +48,36 @@ class AdminAlertsTests(TestCase):
         queue_admin_messages(self.order)
         self.assertFalse(WhatsAppDelivery.objects.exists())
 
-    def test_manage(self):
+    @patch("orders.whatsapp.send", return_value=("accepted", ""))
+    def test_manage(self, send):
         for phone in ("01022222222", "+20 1022222222"):
             self.client.post(self.url, {"action":"add", "name":"Tester", "phone":phone})
         self.assertEqual(WhatsAppRecipient.objects.count(), 2)
-        self.client.post(self.url, {"action":"test", "id":self.recipient.pk})
-        self.assertIsNone(WhatsAppDelivery.objects.get().order)
+        queue_admin_messages(self.order)
+        response = self.client.post(self.url, {"action":"test", "id":self.recipient.pk}, follow=True)
+        self.assertContains(response, "قبل Evolution الرسالة")
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], self.recipient.phone)
+        self.assertEqual(WhatsAppDelivery.objects.get(order=None).status, "accepted")
+        self.assertEqual(WhatsAppDelivery.objects.filter(order=self.order, status="pending").count(), 2)
         self.client.post(self.url, {"action":"remove", "id":self.recipient.pk})
-        self.assertFalse(WhatsAppDelivery.objects.exists())
+        self.assertFalse(WhatsAppDelivery.objects.filter(recipient=self.recipient).exists())
         self.client.force_login(User.objects.create_user(username="staff", is_staff=True))
         self.assertEqual(self.client.post(self.url, {"action":"add","name":"x","phone":"01022222221"}).status_code, 403)
         self.assertEqual(WhatsAppRecipient.objects.count(), 1)
+
+    @patch("orders.whatsapp.send", side_effect=[("failed", "HTTP 401"), ("accepted", "")])
+    def test_retry_only_selected_and_never_replay_accepted(self, send):
+        response = self.client.post(self.url, {"action":"test", "id":self.recipient.pk}, follow=True)
+        self.assertContains(response, "HTTP 401")
+        job = WhatsAppDelivery.objects.get()
+        queue_admin_messages(self.order)
+        for _ in range(2):
+            self.client.post(self.url, {"action":"retry", "id":job.pk})
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(WhatsAppDelivery.objects.get(order=self.order).status, "pending")
+        job.refresh_from_db()
+        self.assertEqual(job.status, "accepted")
 
     @patch("orders.whatsapp.HTTPSConnection")
     def test_rate_limit_then_timeout_is_not_replayed(self, https):
