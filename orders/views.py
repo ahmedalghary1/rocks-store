@@ -51,7 +51,18 @@ def checkout(request):
         messages.warning(request, "Your cart is empty. Add a product before checkout.")
         return redirect("catalog:list")
     session_token = _checkout_token(request)
-    form = CheckoutForm(request.POST or None)
+    form = CheckoutForm(request.POST if request.method == "POST" else None)
+    for item in items:
+        item["needs_car_type"] = item["product"].requires_car_type and not item["car_type"]
+    if request.method == "POST":
+        for item in items:
+            if item["product"].requires_car_type:
+                try:
+                    item["car_type"] = Cart.clean_car_type(
+                        item["product"], item["car_type"] or request.POST.get("car_type_" + item["key"])
+                    )
+                except ValueError as exc:
+                    form.add_error(None, str(exc))
     if request.method == "POST" and form.is_valid():
         posted_token = request.POST.get("checkout_token", "")
         if posted_token != session_token:
@@ -110,7 +121,7 @@ def checkout(request):
                             OrderItem(
                                 order=order, product=item["product"], variant=item["variant"],
                                 product_name=item["product"].name, product_name_ar=item["product"].name_ar,
-                                sku=item["sku"], price=item["price"],
+                                car_type=item["car_type"], sku=item["sku"], price=item["price"],
                                 quantity=item["quantity"], total=item["total"],
                             ) for item in items
                         ])

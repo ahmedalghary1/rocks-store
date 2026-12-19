@@ -91,6 +91,8 @@ def message(order):
     ]
     for item in order.items.all():
         lines.append(f"• {item.product_name_ar or item.product_name} ({item.sku}) × {item.quantity} = {item.total:.2f} ج.م")
+        if item.car_type:
+            lines.append(f"  نوع السيارة: {item.car_type}")
     if order.notes:
         lines.append("ملاحظات العميل " + " ".join(order.notes.split())[:400])
     body = "\n".join(lines)

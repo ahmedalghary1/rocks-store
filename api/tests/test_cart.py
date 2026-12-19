@@ -57,6 +57,19 @@ class CartAPITests(TestCase):
             is_active=True,
         )
 
+    def test_car_type_with_variant(self):
+        self.product_with_variants.requires_car_type = True
+        self.product_with_variants.save()
+        url = reverse("api:cart-items")
+        payload = {"product_id": self.product_with_variants.pk, "variant_id": self.variant.pk}
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 400)
+        response = self.client.post(url, {**payload, "car_type": "BYD Dolphin"}, format="json")
+        self.assertEqual(response.status_code, 201)
+        line = response.data["items"][0]
+        self.assertEqual(line["car_type"], "BYD Dolphin")
+        self.assertEqual(line["variant_id"], self.variant.pk)
+        self.assertEqual(self.client.delete(reverse("api:cart-item-detail", args=[line["key"]])).data["count"], 0)
+
     def test_cart_workflow(self):
         cart_url = reverse("api:cart-detail")
         items_url = reverse("api:cart-items")

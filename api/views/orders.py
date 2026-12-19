@@ -158,6 +158,7 @@ class CheckoutView(APIView):
                 prepared_items.append({
                     "product": product,
                     "variant": variant,
+                    "car_type": raw["car_type"],
                     "sku": variant.sku if variant else product.sku,
                     "price": unit_price,
                     "quantity": qty,
@@ -175,11 +176,19 @@ class CheckoutView(APIView):
                 prepared_items.append({
                     "product": item["product"],
                     "variant": item["variant"],
+                    "car_type": item["car_type"],
                     "sku": item["sku"],
                     "price": item["price"],
                     "quantity": item["quantity"],
                     "total": item["total"],
                 })
+
+        for item in prepared_items:
+            try:
+                item["car_type"] = Cart.clean_car_type(item["product"], item["car_type"])
+            except ValueError as exc:
+                return Response({"detail": str(exc), "product_id": item["product"].pk},
+                                status=status.HTTP_400_BAD_REQUEST)
 
         subtotal = sum((item["total"] for item in prepared_items), Decimal("0"))
         zone = serializer.shipping_zone
@@ -264,7 +273,7 @@ class CheckoutView(APIView):
                         variant=item["variant"],
                         product_name=item["product"].name,
                         product_name_ar=item["product"].name_ar,
-                        sku=item["sku"],
+                        car_type=item["car_type"], sku=item["sku"],
                         price=item["price"],
                         quantity=item["quantity"],
                         total=item["total"],

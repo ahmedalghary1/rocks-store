@@ -17,6 +17,7 @@ class CartItemSerializer(serializers.Serializer):
     variant_label = serializers.CharField(read_only=True, allow_null=True)
     variant_label_ar = serializers.CharField(read_only=True, allow_null=True)
     display_variant_label = serializers.CharField(read_only=True, allow_null=True)
+    car_type = serializers.CharField(read_only=True)
     sku = serializers.CharField(read_only=True)
     price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     quantity = serializers.IntegerField(read_only=True)
@@ -44,6 +45,7 @@ class CartSerializer(serializers.Serializer):
 
 class AddToCartSerializer(serializers.Serializer):
     product_id = serializers.IntegerField(required=True)
+    car_type = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
     variant_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     quantity = serializers.IntegerField(required=False, default=1, min_value=1)
 

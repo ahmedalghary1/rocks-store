@@ -16,3 +16,8 @@
 .filters h2{font-size:1.1rem;margin-block-end:24px}.price del{color:#59655f}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal{opacity:1;transform:none}}
 .coupon-form{padding-block:16px;border-bottom:1px solid rgba(255,255,255,.1)}.coupon-form label{display:block;font-size:.7rem;margin-block-end:7px}.coupon-form>div{display:flex;background:white;border-radius:9px;overflow:hidden}.coupon-form input{min-width:0;width:100%;border:0;padding:8px 10px}.coupon-form button{border:0;background:var(--gold);color:var(--black-green);font-weight:800;padding-inline:13px}.coupon-form small{display:block;color:#a9c3b3;margin-block-start:7px}
+
+.car-type-field {display:grid;gap:.5rem;margin:1rem 0;font-weight:600}
+.car-type-field input {box-sizing:border-box;width:100%;min-width:0;padding:.85rem 1rem;border:1px solid #a8adb5;border-radius:12px;background:#fff;color:#17191d;font-family:inherit;font-size:1rem;font-weight:400}
+.car-type-field input:focus {outline:2px solid #b58934;outline-offset:2px}
+.car-type-value {display:block;overflow-wrap:anywhere}

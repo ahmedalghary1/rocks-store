@@ -325,6 +325,14 @@ AR_TRANSLATIONS.update({
     "View ": "عرض ",
 })
 
+AR_TRANSLATIONS.update({
+    "Car make and model": "نوع السيارة والموديل",
+    "e.g. Toyota Corolla 2022": "مثال تويوتا كورولا 2022",
+    "Enter the car make and model (up to 100 characters).": "أدخل نوع السيارة والموديل في حدود 100 حرف.",
+    "All available units are already in your cart.": "كل الكمية المتاحة موجودة بالفعل في سلتك.",
+    "Enter car details": "أدخل بيانات السيارة",
+})
+
 _REPLACEMENTS = sorted(AR_TRANSLATIONS.items(), key=lambda item: len(item[0]), reverse=True)
 
 _HTML_PARTS = re.compile(r"(<[^>]+>)")

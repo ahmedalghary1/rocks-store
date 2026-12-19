@@ -19,7 +19,7 @@
           {% for item in order_items %}
           <article class="cp-order-product">
             <div class="cp-product-image">{% if item.product and item.product.main_image %}<img src="{{ item.product.main_image.url }}" alt="{{ item.product_name_ar|default:item.product_name }}">{% else %}<i data-lucide="package"></i>{% endif %}</div>
-            <div class="cp-product-copy"><strong>{{ item.product_name_ar|default:item.product_name }}</strong><small>SKU: <span dir="ltr">{{ item.sku }}</span>{% if item.variant %} · {{ item.variant }}{% endif %}</small></div>
+            <div class="cp-product-copy"><strong>{{ item.product_name_ar|default:item.product_name }}</strong>{% if item.car_type %}<div>نوع السيارة · <bdi>{{ item.car_type }}</bdi></div>{% endif %}<small>SKU: <span dir="ltr">{{ item.sku }}</span>{% if item.variant %} · {{ item.variant }}{% endif %}</small></div>
             <div class="cp-product-qty"><small>الكمية</small><b>{{ item.quantity }}</b></div>
             <div class="cp-product-price"><small>{{ item.price|floatformat:2 }} EGP للوحدة</small><strong>{{ item.total|floatformat:2 }} EGP</strong></div>
           </article>

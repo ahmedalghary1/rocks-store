@@ -29,7 +29,8 @@ def detail(request):
 def add(request, product_id):
     cart = Cart(request)
     try:
-        cart.add(product_id, request.POST.get("quantity", 1), request.POST.get("variant_id") or None)
+        cart.add(product_id, request.POST.get("quantity", 1), request.POST.get("variant_id") or None,
+                 car_type=request.POST.get("car_type", ""))
     except (ValueError, Product.DoesNotExist, ProductVariant.DoesNotExist) as exc:
         message = str(exc) or "Could not add this product."
         if request.headers.get("x-requested-with") == "XMLHttpRequest":

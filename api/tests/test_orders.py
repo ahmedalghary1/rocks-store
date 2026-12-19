@@ -55,6 +55,22 @@ class OrdersAPITests(TestCase):
             is_active=True,
         )
 
+    def test_direct_checkout_requires_car_type_on_selected_products(self):
+        self.product.requires_car_type = True
+        self.product.save()
+        url = reverse("api:checkout")
+        payload = {
+            "customer_name": "Kareem Hassan", "phone": "01009876543",
+            "governorate": "Cairo", "city": "New Cairo", "address": "Street 90, Villa 12",
+            "checkout_token": str(uuid.uuid4()), "items": [{"product_id": self.product.pk, "quantity": 1}],
+        }
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 400)
+        self.assertFalse(Order.objects.exists())
+        payload["items"][0]["car_type"] = "BYD Dolphin"
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["items"][0]["car_type"], "BYD Dolphin")
+
     def test_shipping_zones_list(self):
         url = reverse("api:shipping-zones")
         response = self.client.get(url)

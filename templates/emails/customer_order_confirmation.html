@@ -171,7 +171,7 @@
           {% for item in items %}
           <tr>
             <td>
-              <strong>{{ item.product_name_ar|default:item.product_name }}</strong>
+              <strong>{{ item.product_name_ar|default:item.product_name }}</strong>{% if item.car_type %}<div>نوع السيارة · <bdi>{{ item.car_type }}</bdi></div>{% endif %}
               {% if item.variant %}
               <div style="font-size: 11px; color: #64748b;">{{ item.variant.label }}</div>
               {% endif %}

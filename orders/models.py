@@ -90,6 +90,7 @@ class OrderItem(models.Model):
     variant = models.ForeignKey("catalog.ProductVariant", null=True, blank=True, on_delete=models.PROTECT)
     product_name = models.CharField(max_length=180)
     product_name_ar = models.CharField(max_length=180, blank=True)
+    car_type = models.CharField("نوع السيارة", max_length=100, blank=True)
     sku = models.CharField(max_length=60)
     price = models.DecimalField(max_digits=12, decimal_places=2)
     quantity = models.PositiveIntegerField()

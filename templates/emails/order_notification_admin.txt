@@ -25,7 +25,7 @@
 تفاصيل المنتجات المطلوبة / ORDER ITEMS
 ----------------------------------------------------------------------
 {% for item in items %}
-- {{ item.product_name_ar|default:item.product_name }}{% if item.variant %} ({{ item.variant.label }}){% endif %}
+- {{ item.product_name_ar|default:item.product_name }}{% if item.car_type %} (نوع السيارة · {{ item.car_type }}){% endif %}{% if item.variant %} ({{ item.variant.label }}){% endif %}
   الكود (SKU): {{ item.sku }} | الكمية: {{ item.quantity }} | السعر: {{ item.price }} {{ currency }} | الإجمالي: {{ item.total }} {{ currency }}
 {% endfor %}
 

@@ -71,7 +71,10 @@ def _fallback_admin_text(order, formatted_date, items):
         "",
         "المنتجات المطلوبة:",
     ]
-    lines.extend(f"- {item.quantity} × {item.product_name} ({item.sku}) - {item.total} ج.م" for item in items)
+    for item in items:
+        lines.append(f"- {item.quantity} × {item.product_name} ({item.sku}) - {item.total} ج.م")
+        if item.car_type:
+            lines.append(f"  نوع السيارة: {item.car_type}")
     if order.notes:
         lines.extend(["", f"ملاحظات العميل: {order.notes}"])
     return "\n".join(lines)

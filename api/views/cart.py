@@ -42,6 +42,7 @@ def _serialize_cart(cart, request):
             "variant_label": variant.label if variant else None,
             "variant_label_ar": variant.label_ar if variant else None,
             "display_variant_label": variant.display_label if variant else None,
+            "car_type": item["car_type"],
             "sku": item["sku"],
             "price": item["price"],
             "quantity": item["quantity"],
@@ -101,7 +102,8 @@ class CartItemsView(APIView):
         quantity = serializer.validated_data.get("quantity", 1)
 
         try:
-            cart.add(product_id=product_id, quantity=quantity, variant_id=variant_id)
+            cart.add(product_id=product_id, quantity=quantity, variant_id=variant_id,
+                     car_type=serializer.validated_data["car_type"])
         except ValueError as err:
             return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
 

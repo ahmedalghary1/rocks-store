@@ -1,5 +1,6 @@
 from .models import SiteSettings
 from catalog.models import Category
+from cart.service import Cart
 from django.templatetags.static import static
 from django.urls import translate_url
 from .seo import absolute_url, language_urls, json_ld, store_schema
@@ -16,11 +17,7 @@ def site_context(request):
     cart_data = request.session.get("cart", {})
     cart_count = 0
     if isinstance(cart_data, dict):
-        for value in cart_data.values():
-            try:
-                cart_count += max(0, int(value))
-            except (TypeError, ValueError):
-                continue
+        cart_count = sum(Cart.stored_quantity(value) for value in cart_data.values())
     return {
         "site_settings": settings_obj,
         "navigation_categories": Category.objects.filter(is_active=True),

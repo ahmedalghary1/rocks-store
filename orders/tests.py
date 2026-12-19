@@ -17,6 +17,44 @@ class CheckoutTests(TestCase):
         category = Category.objects.create(name="Lighting", slug="lighting")
         self.product = Product.objects.create(name="12W Lamp", slug="lamp-12", sku="L-12", category=category, short_description="Energy efficient", description="Product description", price=95, stock_quantity=5)
 
+    def test_required_car_type_separates_lines_and_shares_stock(self):
+        from .whatsapp import message
+
+        self.product.requires_car_type = True
+        self.product.save()
+        url = reverse("cart:add", args=[self.product.pk])
+        page = self.client.get(f"/ar/products/{self.product.slug}/")
+        self.assertContains(page, 'name="car_type"')
+        self.assertContains(page, "نوع السيارة والموديل")
+        for invalid in ("", "   ", "!" * 5, "x" * 101):
+            response = self.client.post(url, {"car_type": invalid}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+            self.assertEqual(response.status_code, 400)
+        for car in ("  كيا   سبورتاج ", "Toyota Corolla", "toyota corolla"):
+            self.client.post(url, {"car_type": car})
+        cart_page = self.client.get(reverse("cart:detail"))
+        self.assertEqual(cart_page.context["cart_count"], 3)
+        lines = cart_page.context["cart_items"]
+        self.assertEqual([line["quantity"] for line in lines], [1, 2])
+        self.client.post(reverse("cart:update", args=[lines[0]["key"]]), {"quantity": 7})
+        checkout = reverse("orders:checkout")
+        self.assertContains(self.client.get(checkout), "كيا سبورتاج")
+        self.client.post(checkout, self.checkout_payload())
+        order = Order.objects.get()
+        self.assertEqual(dict(order.items.values_list("car_type", "quantity")), {"كيا سبورتاج": 3, "toyota corolla": 2})
+        self.assertIn("كيا سبورتاج", message(order))
+
+    def test_car_type_enabled_after_adding_to_cart(self):
+        self.client.post(reverse("cart:add", args=[self.product.pk]))
+        self.product.requires_car_type = True
+        self.product.save()
+        checkout = reverse("orders:checkout")
+        field = f"car_type_{self.product.pk}"
+        self.assertContains(self.client.get(checkout), f'name="{field}"')
+        self.client.post(checkout, self.checkout_payload())
+        self.assertFalse(Order.objects.exists())
+        self.client.post(checkout, self.checkout_payload(**{field: "BYD Dolphin"}))
+        self.assertEqual(Order.objects.get().items.get().car_type, "BYD Dolphin")
+
     def checkout_payload(self, **overrides):
         payload = {"checkout_token": self.client.session["checkout_token"], "customer_name": "John Smith", "phone": "01012345678", "email": "", "second_phone": "", "governorate": "Cairo", "city": "Nasr City", "address": "1 Energy Street", "notes": ""}
         payload.update(overrides)

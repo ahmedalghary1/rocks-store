@@ -63,6 +63,7 @@ FIELD_LABELS = {
     "mobile_image": "صورة الهاتف", "alt_text": "النص البديل", "alt_text_ar": "النص البديل بالعربية",
     "icon": "الأيقونة", "sku": "رمز المنتج", "price": "السعر", "old_price": "السعر قبل الخصم",
     "stock_quantity": "الكمية بالمخزون", "is_active": "نشط", "is_featured": "مميز",
+    "requires_car_type": "إلزام العميل بإدخال نوع السيارة", "car_type": "نوع السيارة",
     "is_best_seller": "الأكثر مبيعًا", "is_new": "جديد", "is_coming_soon": "قريبًا — منتج جديد قيد التجهيز", "sort_order": "ترتيب العرض",
     "meta_title": "عنوان محركات البحث", "meta_title_ar": "عنوان محركات البحث بالعربية",
     "meta_description": "وصف محركات البحث", "meta_description_ar": "وصف محركات البحث بالعربية",

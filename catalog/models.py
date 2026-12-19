@@ -119,6 +119,10 @@ class Product(OptimizedImageFieldsMixin, models.Model):
     is_featured = models.BooleanField(default=False)
     is_best_seller = models.BooleanField(default=False)
     is_new = models.BooleanField(default=False)
+    requires_car_type = models.BooleanField(
+        default=False, verbose_name="إلزام العميل بإدخال نوع السيارة",
+        help_text="يُطلب نوع السيارة عند إضافة هذا المنتج للسلة ويظهر ضمن تفاصيل الطلب.",
+    )
     is_coming_soon = models.BooleanField(default=False, verbose_name="قريبًا — منتج جديد قيد التجهيز")
     is_active = models.BooleanField(default=True)
     stock_quantity = models.PositiveIntegerField(default=0)

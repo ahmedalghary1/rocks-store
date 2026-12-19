@@ -53,6 +53,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "product_name",
             "product_name_ar",
             "display_product_name",
+            "car_type",
             "sku",
             "price",
             "quantity",
@@ -96,6 +97,7 @@ class OrderSerializer(serializers.ModelSerializer):
 
 class DirectOrderItemInputSerializer(serializers.Serializer):
     product_id = serializers.IntegerField(required=True)
+    car_type = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
     variant_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     quantity = serializers.IntegerField(required=False, default=1, min_value=1)
 
