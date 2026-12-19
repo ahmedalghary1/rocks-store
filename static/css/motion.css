@@ -13,8 +13,6 @@ body{opacity:1}
 .product-card,.ev-product-card,.category-card,.values-grid>article,.order-card{position:relative;isolation:isolate}
 .product-card:before,.ev-product-card:before,.values-grid>article:before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(420px circle at var(--motion-x,50%) var(--motion-y,50%),rgba(89,225,59,.13),transparent 42%);opacity:0;transition:opacity var(--motion-ui) ease;pointer-events:none}
 .product-card:hover:before,.ev-product-card:hover:before,.values-grid>article:hover:before{opacity:1}
-.product-card .product-visual img{transition:transform .65s var(--motion-ease)}
-.product-card:hover .product-visual img{transform:scale(1.035)}
 .wish-button:hover,.variant-choice:hover,.ajax-cart button:hover:not(.btn){transform:translateY(-2px) scale(1.04)}
 .gallery-thumbs button{transition:transform var(--motion-fast) var(--motion-ease),border-color var(--motion-fast) ease,box-shadow var(--motion-fast) ease}
 .gallery-thumbs button:hover,.gallery-thumbs button:focus-visible{transform:translateY(-3px);border-color:var(--electric);box-shadow:0 8px 22px rgba(2,17,8,.12)}
