@@ -13,9 +13,21 @@
 .rocks-footer__contact{padding-left:30px;border-left:1px solid rgba(255,255,255,.14);background-color:#030a08}
 .rocks-footer__contact>a,.rocks-footer__contact>p{display:flex;align-items:center;gap:10px;margin:8px 0;color:#d7e0db;font-size:.76rem}
 .rocks-footer__contact svg{flex:0 0 auto;width:16px;height:16px;color:#fff}
-.rocks-footer__socials{display:flex;align-items:center;gap:13px;margin-top:22px}
-.rocks-footer__socials a{display:grid;place-items:center;width:27px;height:27px;color:#fff}
-.rocks-footer__socials svg{width:18px;height:18px}
+.rocks-footer__socials{display:flex;flex-wrap:wrap;gap:clamp(5px,.7vw,10px);width:100%;margin-top:20px}
+.rocks-footer__socials a{
+  display:grid;
+  place-items:center;
+  flex:1 0 36px;
+  max-width:44px;
+  aspect-ratio:1;
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:50%;
+  background:rgba(255,255,255,.05);
+  color:#fff;
+}
+.rocks-footer__socials svg{width:21px;height:21px}
+.rocks-footer__socials a:is(:hover,:focus-visible){color:#59e13b;border-color:currentColor;background:rgba(89,225,59,.1)}
+.rocks-footer__socials a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 .rocks-footer__newsletter form{display:flex;width:100%;height:47px;margin-top:4px;border:1px solid rgba(255,255,255,.36);border-radius:7px;overflow:hidden;background:#07110e}
 .rocks-footer__newsletter input{flex:1;min-width:0;padding:0 14px;border:0;outline:0;background:transparent;color:#fff;font-size:.75rem}
 .rocks-footer__newsletter input::placeholder{color:rgba(255,255,255,.48)}
@@ -82,9 +94,7 @@
   .rocks-footer__links>a{display:flex;align-items:center;min-height:40px;margin:0;font-size:.76rem;border-bottom:1px solid rgba(255,255,255,.06)}
   .rocks-footer__contact>a,.rocks-footer__contact>p{min-height:40px;margin:0;font-size:.75rem;overflow-wrap:anywhere}
   .rocks-footer__contact svg{width:17px;height:17px;color:#59e13b}
-  .rocks-footer__socials{gap:10px;margin-top:18px}
-  .rocks-footer__socials a{width:42px;height:42px;border:1px solid rgba(255,255,255,.13);border-radius:50%;background:rgba(255,255,255,.04)}
-  .rocks-footer__socials svg{width:18px;height:18px;color:#fff}
+  .rocks-footer__socials{justify-content:center;gap:clamp(5px,2vw,10px);margin-top:18px}
   .rocks-footer__newsletter form{height:52px;border-radius:10px}
   .rocks-footer__newsletter button{flex-basis:56px}
   .rocks-footer__newsletter p{line-height:1.65}
@@ -95,5 +105,4 @@
 @media(max-width:380px){
   .rocks-footer__links{grid-template-columns:1fr}
   .rocks-footer__links,.rocks-footer__contact,.rocks-footer__newsletter{padding:20px!important}
-  .rocks-footer__socials{justify-content:space-between}
 }
