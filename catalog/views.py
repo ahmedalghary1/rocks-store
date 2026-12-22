@@ -9,13 +9,13 @@ from core.seo import absolute_url, product_schema, breadcrumbs_schema
 def product_list(request, slug=None):
     products = Product.objects.filter(is_active=True, category__is_active=True).select_related("category").prefetch_related("variants")
     category_slug = slug or request.GET.get("category")
-    default_category_filter = set(request.GET).issubset({"category", "sort"}) and request.GET.get("sort", "newest") == "newest"
+    default_category_filter = set(request.GET).issubset({"category", "sort"}) and request.GET.get("sort", "default") == "default"
     if not slug and category_slug and default_category_filter:
         category = get_object_or_404(Category, slug=category_slug, is_active=True)
         return redirect(category.get_absolute_url(), permanent=True)
     category = get_object_or_404(Category, slug=slug, is_active=True) if slug else None
     query = request.GET.get("q", "").strip()
-    sort = request.GET.get("sort", "newest")
+    sort = request.GET.get("sort", "default")
     if category_slug:
         products = products.filter(category__slug=category_slug)
     if query:
@@ -26,7 +26,8 @@ def product_list(request, slug=None):
             | Q(variants__is_active=True, variants__stock_quantity__gt=0)
         ).distinct()
     sort_map = {"newest": "-created_at", "price-low": "price", "price-high": "-price", "name": "name"}
-    products = products.order_by(sort_map.get(sort, "-created_at"))
+    if sort in sort_map:
+        products = products.order_by(sort_map[sort], "-pk")
     page_obj = Paginator(products, 24).get_page(request.GET.get("page"))
     requested_page = request.GET.get("page", "")
     valid_page = not requested_page or (requested_page.isdigit() and int(requested_page) == page_obj.number)

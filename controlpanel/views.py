@@ -806,6 +806,49 @@ def _bulk_action(request, queryset, config):
         messages.error(request, "الإجراء المحدد غير متاح لهذا القسم.")
 
 
+ORDERABLE_PRODUCTS = ("products", "homepage-products")
+
+
+@staff_required
+@require_http_methods(["GET", "POST"])
+@never_cache
+def reorder_products(request, resource):
+    if resource not in ORDERABLE_PRODUCTS:
+        raise Http404
+    config = _config_or_404(resource)
+    _require(request, config)
+    _require(request, config, "change")
+    model = config["model"]
+    if request.method == "POST":
+        with transaction.atomic():
+            items = model.objects.select_for_update().only("pk", "sort_order")
+            by_id = {str(item.pk): item for item in items}
+            order = request.POST.get("order", "").split(",")
+            if request.POST.get("original") != ",".join(by_id):
+                messages.warning(request, "تغيّرت القائمة أثناء التعديل. راجع الترتيب الحالي وحاول مرة أخرى.")
+                return redirect("controlpanel:reorder", resource=resource)
+            if len(order) != len(by_id) or set(order) != by_id.keys():
+                return HttpResponse("قائمة المنتجات غير صالحة.", status=400)
+            changed = []
+            for position, key in enumerate(order, start=1):
+                item = by_id[key]
+                if item.sort_order != position:
+                    item.sort_order = position
+                    changed.append(item)
+            model.objects.bulk_update(changed, ["sort_order"], batch_size=250)
+        messages.success(request, "تم حفظ ترتيب العرض.")
+        return redirect("controlpanel:list", resource=resource)
+
+    rows = []
+    for item in _queryset(config):
+        product = item if resource == "products" else item.product
+        rows.append({"id": item.pk, "product": product, "active": item.is_active and product.is_active})
+    return render(request, "controlpanel/reorder.html", _panel_context(
+        request, active=resource, page_title="ترتيب العرض", resource=resource,
+        config=config, rows=rows, original=",".join(str(row["id"]) for row in rows),
+    ))
+
+
 @staff_required
 def resource_list(request, resource):
     config = _config_or_404(resource)
@@ -860,6 +903,7 @@ def resource_list(request, resource):
         query=q,
         filter_options=_filter_options(request, config),
         can_add=_allowed(request, config, "add") and not (config.get("singleton") and config["model"].objects.exists()),
+        can_reorder=resource in ORDERABLE_PRODUCTS and _allowed(request, config, "change"),
         can_change=_allowed(request, config, "change"),
         can_delete=_allowed(request, config, "delete"),
         supports_active=any(field.name == "is_active" for field in config["model"]._meta.fields),

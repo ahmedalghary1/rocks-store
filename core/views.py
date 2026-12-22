@@ -58,7 +58,7 @@ def home(request):
                 output_field=IntegerField(),
             )
         )
-        .order_by("_homepage_order", "homepage_placement__pk", "-created_at")[:8]
+        .order_by("_homepage_order", "homepage_placement__pk", "sort_order", "-created_at", "-pk")[:8]
     )
     return render(request, "core/home.html", {
         "featured_products": homepage_products,

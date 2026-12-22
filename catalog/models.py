@@ -116,6 +116,8 @@ class Product(OptimizedImageFieldsMixin, models.Model):
     price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(Decimal("0.01"))])
     old_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(Decimal("0.01"))])
     main_image = models.ImageField(upload_to="products/", blank=True, validators=[validate_image_size])
+    # New products follow manually ranked ones, newest first within the unranked group.
+    sort_order = models.PositiveIntegerField(default=2147483647, editable=False)
     is_featured = models.BooleanField(default=False)
     is_best_seller = models.BooleanField(default=False)
     is_new = models.BooleanField(default=False)
@@ -134,7 +136,7 @@ class Product(OptimizedImageFieldsMixin, models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ("-created_at",)
+        ordering = ("sort_order", "-created_at", "-pk")
         indexes = [models.Index(fields=("is_active", "category")), models.Index(fields=("is_active", "-created_at"))]
         constraints = [
             models.CheckConstraint(condition=Q(price__isnull=True) | Q(price__gt=0), name="product_price_positive"),

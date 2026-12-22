@@ -29,6 +29,44 @@ class ProductContentTests(TestCase):
             warranty_text="Individual warranty", warranty_text_ar="ضمان خاص",
         ) for index in range(3)]
 
+    def test_catalog_order_and_manual_sort(self):
+        for product, price in zip(self.products, [30, 10, 20]):
+            Product.objects.filter(pk=product.pk).update(price=price)
+        url = reverse("controlpanel:reorder", args=["products"])
+        original = self.client.get(url).context["original"]
+        order = ",".join(str(p.pk) for p in self.products)
+        self.assertEqual(self.client.post(url, {"original": original, "order": order}).status_code, 302)
+        for url in [reverse("catalog:list"), reverse("catalog:category", args=["content"])]:
+            self.assertEqual(list(self.client.get(url).context["page_obj"]), self.products)
+            newest = self.client.get(url, {"sort": "newest"}).context["page_obj"]
+            self.assertEqual(list(newest), self.products[::-1])
+            cheapest = self.client.get(url, {"sort": "price-low"}).context["page_obj"]
+            self.assertEqual(list(cheapest), self.products[1:] + self.products[:1])
+
+    def test_home_order_is_independent(self):
+        placements = [HomepageProduct.objects.create(product=p) for p in self.products]
+        url = reverse("controlpanel:reorder", args=["homepage-products"])
+        original = self.client.get(url).context["original"]
+        order = ",".join(str(row.pk) for row in placements[1:] + placements[:1])
+        self.client.post(url, {"original": original, "order": order})
+        home = self.client.get(reverse("core:home"))
+        self.assertEqual(list(home.context["featured_products"]), self.products[1:] + self.products[:1])
+        self.assertEqual(list(Product.objects.all()), self.products[::-1])
+
+    def test_invalid_stale_and_unauthorized_orders_are_rejected(self):
+        url = reverse("controlpanel:reorder", args=["products"])
+        original = self.client.get(url).context["original"]
+        ids = original.split(",")
+        for invalid in [ids[:-1], ids[:2] + ids[:1], ids[:2] + ["999999"]]:
+            response = self.client.post(url, {"original": original, "order": ",".join(invalid)})
+            self.assertEqual(response.status_code, 400)
+        self.client.post(url, {"original": "stale", "order": ",".join(reversed(ids))})
+        self.assertEqual(list(Product.objects.all()), self.products[::-1])
+        viewer = User.objects.create_user("viewer", is_staff=True)
+        viewer.user_permissions.add(Permission.objects.get(codename="view_product"))
+        self.client.force_login(viewer)
+        self.assertEqual(self.client.post(url, {"original": original, "order": original}).status_code, 403)
+
     def test_shared_text_assignment_edit_reassignment_and_removal(self):
         for resource, model, field in (
             ("specification-templates", SpecificationTemplate, "specification_template"),

@@ -13,6 +13,7 @@ urlpatterns = [
     path("traffic/export/", views.traffic_export_csv, name="traffic_export_csv"),
     path("traffic/<int:pk>/", views.traffic_log_detail, name="traffic_log_detail"),
     path("<slug:resource>/", views.resource_list, name="list"),
+    path("<slug:resource>/reorder/", views.reorder_products, name="reorder"),
     path("<slug:resource>/new/", views.resource_form, name="create"),
     path("<slug:resource>/<int:pk>/edit/", views.resource_form, name="edit"),
     path("<slug:resource>/<int:pk>/delete/", views.resource_delete, name="delete"),

@@ -1,0 +1,47 @@
+{% extends "controlpanel/base.html" %}
+{% load static %}
+{% block content %}
+<section class="cp-page-head">
+  <div>
+    <span>{{ config.label }}</span>
+    <h2>ترتيب العرض</h2>
+    <p>اسحب المنتج من المقبض أو استخدم السهمين، ثم اضغط «حفظ الترتيب».</p>
+    {% if resource == 'products' %}
+      <p>ينطبق الترتيب على كل المنتجات والأقسام. تظهر المنتجات الجديدة في النهاية.</p>
+    {% else %}
+      <p>تظهر أول ٨ منتجات متاحة فقط على الصفحة الرئيسية.</p>
+    {% endif %}
+  </div>
+</section>
+<form method="post" id="product-order">
+  {% csrf_token %}
+  <input type="hidden" name="original" value="{{ original }}">
+  <input type="hidden" name="order" value="{{ original }}">
+  <ol class="cp-ranks">
+    {% for row in rows %}
+      <li data-id="{{ row.id }}">
+        <span class="cp-grip" aria-hidden="true"><svg viewBox="0 0 16 24" fill="currentColor">
+          <circle cx="5" cy="5" r="2"/><circle cx="11" cy="5" r="2"/>
+          <circle cx="5" cy="12" r="2"/><circle cx="11" cy="12" r="2"/>
+          <circle cx="5" cy="19" r="2"/><circle cx="11" cy="19" r="2"/>
+        </svg></span>
+        <b class="cp-position"></b>
+        {% if row.product.main_image %}<img src="{{ row.product.main_image.url }}" alt="" width="48" height="48" loading="lazy" draggable="false">{% endif %}
+        <div>
+          <strong>{{ row.product.name_ar|default:row.product.name }}</strong>
+          <small><bdi>{{ row.product.sku }}</bdi>{% if not row.active %} · غير نشط{% endif %}</small>
+        </div>
+        <button type="button" data-step="-1" aria-label="رفع {{ row.product.name }}">↑</button>
+        <button type="button" data-step="1" aria-label="خفض {{ row.product.name }}">↓</button>
+      </li>
+    {% endfor %}
+  </ol>
+  {% if not rows %}<p>لا توجد منتجات لترتيبها.</p>{% endif %}
+  <div class="cp-savebar">
+    <span role="status"></span>
+    <a class="cp-secondary" href="{% url 'controlpanel:list' resource %}">إلغاء</a>
+    <button type="submit" class="cp-primary" disabled>حفظ الترتيب</button>
+  </div>
+</form>
+<script src="{% static 'js/product-order.js' %}" defer></script>
+{% endblock %}

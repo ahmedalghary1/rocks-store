@@ -1,6 +1,9 @@
 const $ = (selector, scope = document) => scope.querySelector(selector);
 const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
 const isArabic = document.documentElement.lang === 'ar';
+$('.catalog-toolbar select[name="sort"]')?.addEventListener('change', event => {
+  event.target.form.requestSubmit();
+});
 const t = (english, arabic) => isArabic ? arabic : english;
 const csrf = () => {
   // WebViews can deny JavaScript access to cookies even when requests send them.

@@ -2,7 +2,9 @@
 {% block content %}
 <section class="cp-page-head">
   <div><span>إدارة البيانات</span><h2>{{ config.label }}</h2><p>عرض وتصفية وتعديل كل بيانات هذا القسم.</p></div>
-  <div>{% if can_add %}<a class="cp-primary" href="{% url 'controlpanel:create' resource %}"><i data-lucide="plus"></i>إضافة {{ config.singular }}</a>{% endif %}<a class="cp-secondary" href="?{% if query_string %}{{ query_string }}&{% endif %}export=csv"><i data-lucide="download"></i>تصدير CSV</a></div>
+  <div>
+    {% if can_reorder %}<a class="cp-secondary" href="{% url 'controlpanel:reorder' resource %}">ترتيب العرض ↕</a>{% endif %}
+    {% if can_add %}<a class="cp-primary" href="{% url 'controlpanel:create' resource %}"><i data-lucide="plus"></i>إضافة {{ config.singular }}</a>{% endif %}<a class="cp-secondary" href="?{% if query_string %}{{ query_string }}&{% endif %}export=csv"><i data-lucide="download"></i>تصدير CSV</a></div>
 </section>
 
 <section class="cp-card cp-resource-card">
